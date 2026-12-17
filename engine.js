@@ -131,14 +131,14 @@
     return {
       bancos, invs, saldoCuentas, saldoInv, saldo, actualizado, plusvalia: r2(actualizado - saldo),
       casa: { entrada: r2(entrada), amort: r2(amort), valor, capital: r2(capital), equity: r2(valor - capital) },
-      opcion1: r2(actualizado + entrada + amort), opcion2: r2(actualizado + valor - capital),
+      opcion1: r2(actualizado + entrada + amort), coste: r2(saldo + entrada + amort), opcion2: r2(actualizado + valor - capital),
       liquido: tot(bancos, "saldo"), invertido: tot(invs, "actualizado"),
     };
   };
   P.serieSaldo = function (desdeYm, hastaYm) {
     return monthsBetween(desdeYm, hastaYm).map((ym) => {
       const sp = this.saldoPatrimonio(eomYm(ym));
-      return { ym, saldo: sp.saldo, actualizado: sp.actualizado, opcion1: sp.opcion1, opcion2: sp.opcion2, liquido: sp.liquido, invertido: sp.invertido, casa: sp.casa.entrada + sp.casa.amort };
+      return { ym, saldo: sp.saldo, actualizado: sp.actualizado, opcion1: sp.opcion1, coste: sp.coste, opcion2: sp.opcion2, liquido: sp.liquido, invertido: sp.invertido, casa: sp.casa.entrada + sp.casa.amort };
     });
   };
 
@@ -260,7 +260,8 @@
   };
 
   /* ---------- casa ---------- */
-  P.casa = function (desde, hasta) {
+  P.casa = function (desde, hasta, ref) { // ref: fecha para capital pendiente/valor (por defecto = hasta)
+    ref = ref || hasta;
     const h = this.db.hipoteca; const g = (c) => this.gastoCat(c, desde, hasta);
     const ingresos = this.ingresoCat("Alquiler casa", desde, hasta);
     const oper = OPER.map((c) => ({ cat: c, valor: g(c) }));
@@ -270,7 +271,7 @@
     const resultado = ingresos - operT - finT;
     const ini = COMPRA.map((c) => ({ cat: c, valor: this.gastoCat(c, "0000-01-01", "9999-12-31") }));
     const iniT = ini.reduce((s, x) => s + x.valor, 0);
-    const cap = this.capitalPendiente(hasta), valor = this.valorVivienda(hasta);
+    const cap = this.capitalPendiente(ref), valor = this.valorVivienda(ref);
     const pagado = h.precio - cap;
     return {
       ingresos, oper, operT, fin, finT, resultado, ini, iniT, capital: cap, valor, precio: h.precio,

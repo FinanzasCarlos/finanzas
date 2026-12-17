@@ -37,12 +37,12 @@
   /* ================= SALDO Y PATRIMONIO ================= */
   function vSaldo() {
     const hasta = eomYm(S.saldoMes), sp = eng.saldoPatrimonio(hasta), k = sp.casa;
-    const casaCoste = k.entrada + k.amort, casaMerc = k.equity, patr = S.opcion === "coste" ? sp.opcion1 : sp.opcion2;
-    const casaVal = S.opcion === "coste" ? casaCoste : casaMerc;
+    const casaCoste = k.entrada + k.amort, casaMerc = k.equity, coste = S.opcion === "coste";
+    const patr = coste ? sp.coste : sp.opcion2;
     let h = `<div class="filters"><label>Mes ${mInput("saldoMes", S.saldoMes)}</label></div>`;
-    h += `<div class="kpis">${kpi("Saldo actual", eur0(sp.saldo))}${kpi("Saldo actualizado", eur0(sp.actualizado), "", "con plusvalías de inversiones")}${kpi("Patrimonio · a coste", eur0(sp.opcion1), "", "saldo + entrada + amortización")}${kpi("Patrimonio · a mercado", eur0(sp.opcion2), "", "saldo + valor − hipoteca")}</div>`;
+    h += `<div class="kpis">${kpi("Saldo actual", eur0(sp.saldo))}${kpi("Saldo actualizado", eur0(sp.actualizado), "", "con plusvalías de inversiones")}${kpi("Patrimonio · a coste", eur0(sp.coste), "", "lo que has puesto")}${kpi("Patrimonio · a mercado", eur0(sp.opcion2), "", "saldo + valor − hipoteca")}</div>`;
     h += card("Composición del patrimonio", seg("opcion", [["coste", "A coste"], ["mercado", "A mercado"]], S.opcion) +
-      chart("c_comp", (el) => C.donut(el, { rows: [{ etiqueta: "Dinero líquido", valor: Math.max(0, sp.liquido), color: "#2A7F86" }, { etiqueta: "Inversiones", valor: Math.max(0, sp.invertido), color: "#D49A00" }, { etiqueta: S.opcion === "coste" ? "Casa (pagado)" : "Casa (equity)", valor: Math.max(0, casaVal), color: "#1F3A5F" }], center1: eur0(patr), center2: "patrimonio" })));
+      chart("c_comp", (el) => C.donut(el, { rows: [{ etiqueta: "Dinero líquido", valor: Math.max(0, sp.liquido), color: "#2A7F86" }, { etiqueta: coste ? "Inversiones (aportado)" : "Inversiones (valor actual)", valor: Math.max(0, coste ? sp.saldoInv : sp.invertido), color: "#D49A00" }, { etiqueta: coste ? "Casa (pagado)" : "Casa (valor − hipoteca)", valor: Math.max(0, coste ? casaCoste : casaMerc), color: "#1F3A5F" }], center1: eur0(patr), center2: "patrimonio" })));
     const rowsB = sp.bancos.map((g) => tr([esc(g.grupo), eur(g.saldo), eur(g.actualizado), money(g.plusvalia)]));
     const rowsI = sp.invs.map((g) => tr([esc(g.grupo), eur(g.saldo), eur(g.actualizado), money(g.plusvalia)]));
     h += card("Saldos por cuenta", tbl(["Cuenta", "Saldo", "Actualizado", "Plusvalía"],
@@ -50,12 +50,12 @@
         [tr(["Total inversiones", eur(sp.saldoInv), eur(sp.saldoInv + sp.plusvalia), money(sp.plusvalia)], "tot"), tr(["SALDO TOTAL", eur(sp.saldo), eur(sp.actualizado), money(sp.plusvalia)], "big")])) +
       `<p class="muted">Imagin Ahorro no incluye la fianza del inquilino (se edita en Cuentas).</p>`);
     h += card("Patrimonio", tbl(["Concepto", ""], [
-      tr(["Saldo actualizado", eur(sp.actualizado)]), tr(["+ Entrada inicial pagada", eur(k.entrada)]), tr(["+ Amortización acumulada", eur(k.amort)]), tr(["Patrimonio · a coste", eur(sp.opcion1)], "tot"),
-      tr(["+ Valor de mercado de la vivienda", eur(k.valor)]), tr(["− Capital pendiente de hipoteca", eur(k.capital)]), tr(["Equity de la vivienda", eur(k.equity)]), tr(["Patrimonio · a mercado", eur(sp.opcion2)], "tot")]));
+      tr(["Dinero líquido (cuentas)", eur(sp.saldoCuentas)]), tr(["+ Inversiones (lo aportado)", eur(sp.saldoInv)]), tr(["+ Entrada inicial pagada", eur(k.entrada)]), tr(["+ Amortización acumulada", eur(k.amort)]), tr(["Patrimonio · a coste", eur(sp.coste)], "tot"),
+      tr(["Dinero líquido (cuentas)", eur(sp.saldoCuentas)]), tr(["+ Inversiones (valor actual)", eur(sp.invertido)]), tr(["+ Valor de mercado de la vivienda", eur(k.valor)]), tr(["− Capital pendiente de hipoteca", eur(k.capital)]), tr(["Patrimonio · a mercado", eur(sp.opcion2)], "tot")]));
     h += card("Evolución del saldo y patrimonio", `<div class="filters"><label>Desde ${mInput("saldoDesde", S.saldoDesde)}</label><label>Hasta ${mInput("saldoHasta", S.saldoHasta)}</label></div>` +
       chart("c_evo", (el) => { const s = eng.serieSaldo(S.saldoDesde, S.saldoHasta); C.line(el, { x: s.map((r) => lblYm(r.ym)), series: [
         { name: "Saldo", color: "#2A7F86", data: s.map((r) => r.saldo) }, { name: "Saldo actualizado", color: "#5B8DB8", data: s.map((r) => r.actualizado), dash: true },
-        { name: "Patrimonio · coste", color: "#1F3A5F", data: s.map((r) => r.opcion1) }, { name: "Patrimonio · mercado", color: "#D49A00", data: s.map((r) => r.opcion2) }] }); }));
+        { name: "Patrimonio · coste", color: "#1F3A5F", data: s.map((r) => r.coste) }, { name: "Patrimonio · mercado", color: "#D49A00", data: s.map((r) => r.opcion2) }] }); }));
     return h;
   }
 
@@ -153,7 +153,7 @@
     return [d, hh, d.slice(0, 7), hh.slice(0, 7)];
   }
   function vCasa() {
-    const [d, hh, ym0, ym1] = casaRango(), c = eng.casa(d, hh), hip = window.SEED.hipoteca;
+    const [d, hh, ym0, ym1] = casaRango(), c = eng.casa(d, hh, S.casaYear === "Todo" ? today : hh), hip = window.SEED.hipoteca;
     let h = `<div class="filters"><label>Año ${ySel("casaYear", S.casaYear, true)}</label>${S.casaYear !== "Todo" ? `<label>Desde ${mSel("casaDesde", S.casaDesde)}</label><label>Hasta ${mSel("casaHasta", S.casaHasta)}</label>` : ""}</div>`;
     h += `<div class="kpis">${kpi("Capital pendiente", eur0(c.capital))}${kpi("Pagado de la casa", eur0(c.pagado), "", pct(c.pctPagado) + " del precio")}${kpi("Resultado del periodo", eur0(c.resultado), cls(c.resultado))}${kpi("Rentabilidad s/ inversión inicial", pct(c.rentab), cls(c.rentab))}</div>`;
     const money1 = (v) => eur(v);
