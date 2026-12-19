@@ -7,6 +7,10 @@
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.svg"><link rel="icon" href="icon.svg">
 <title>Finanzas</title><link rel="stylesheet" href="styles.css"></head>
 <body><main id="view"></main><nav id="tabs"></nav>
-<div id="lock" style="display:none"><form id="lockForm"><h2>Finanzas</h2><input id="lockPass" type="password" placeholder="Contraseña" autocomplete="current-password" required><label class="rem"><input id="lockRem" type="checkbox" checked> Recordar en este iPhone</label><button class="btn" type="submit">Entrar</button><p id="lockMsg"></p></form></div>
-<script src="crypto.js"></script><script src="lock.js"></script>
+<div id="lock" style="display:none">
+<div id="sLoad" class="lockbox"><h2>Finanzas</h2><p id="loadMsg">Cargando…</p></div>
+<form id="loginForm" class="lockbox" data-s="sLogin"><h2>Finanzas</h2><input id="loginMail" type="email" placeholder="Email" autocomplete="username" required><input id="loginPass" type="password" placeholder="Contraseña" autocomplete="current-password" required><button class="btn" type="submit">Entrar</button><p id="loginMsg" class="lockmsg"></p></form>
+<form id="importForm" class="lockbox" data-s="sImport"><h2>Primera vez</h2><p class="muted">Tu base de datos está vacía. Escribe la contraseña de tus datos cifrados (la de proteger.html) para importar tu histórico. Solo se hace una vez.</p><input id="importPass" type="password" placeholder="Contraseña de los datos" required><button class="btn" type="submit">Importar histórico</button><p id="importMsg" class="lockmsg"></p></form>
+</div>
+<script src="config.js"></script><script src="crypto.js"></script><script src="store.js"></script><script src="lock.js"></script>
 </body></html>

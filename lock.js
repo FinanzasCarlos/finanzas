@@ -1,26 +1,39 @@
-/* Pantalla de contraseña: descifra data.enc y arranca la app. */
+/* Arranque: login con Supabase, carga de datos (o importación inicial) y lanzamiento de la app. */
 (function () {
-  const C = window.FinCrypto, $ = (s) => document.querySelector(s);
-  const LS = "fin_key";
-  function load(src) { return new Promise((ok, ko) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = ko; document.body.appendChild(s); }); }
-  async function start(text) {
-    window.SEED = JSON.parse(text);
-    $("#lock").remove();
-    for (const f of ["engine.js", "charts.js", "app.js"]) await load(f);
+  const $ = (s) => document.querySelector(s), S = window.FinStore;
+  const load = (src) => new Promise((ok, ko) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = ko; document.body.appendChild(s); });
+  const show = (id) => { $("#lock").style.display = "flex"; [["sLoad", "#sLoad"], ["sLogin", "#loginForm"], ["sImport", "#importForm"]].forEach(([x, sel]) => { $(sel).style.display = x === id ? "flex" : "none"; }); };
+  let seedDb = null;
+
+  async function start(seed) {
+    window.SEED = seed; $("#lock").style.display = "none";
+    for (const f of ["engine.js", "charts.js", "parser.js", "app.js"]) await load(f);
   }
-  async function tryKey(pkg, k, remember) {
-    const text = await C.decryptWithKey(pkg, k);
-    if (remember) { try { localStorage.setItem(LS, JSON.stringify(await crypto.subtle.exportKey("jwk", k))); } catch (e) {} }
-    await start(text);
+  async function cargar() {
+    show("sLoad"); $("#loadMsg").textContent = "Cargando tus datos…";
+    try {
+      const seed = await S.loadAll();
+      if (seed) return start(seed);
+      show("sImport");
+    } catch (e) {
+      if (!S.hasSession()) { show("sLogin"); return; }
+      show("sLoad"); $("#loadMsg").innerHTML = "No se pudieron cargar los datos: " + e.message.replace(/</g, "&lt;") + '<br><button class="btn" onclick="location.reload()">Reintentar</button>';
+    }
   }
-  (async function () {
-    const pkg = await (await fetch("data.enc", { cache: "no-cache" })).json();
-    try { const j = localStorage.getItem(LS); if (j) { const k = await crypto.subtle.importKey("jwk", JSON.parse(j), "AES-GCM", true, ["decrypt"]); await tryKey(pkg, k, false); return; } } catch (e) { try { localStorage.removeItem(LS); } catch (e2) {} }
-    $("#lock").style.display = "flex";
-    $("#lockForm").addEventListener("submit", async (e) => {
-      e.preventDefault(); const msg = $("#lockMsg"); msg.textContent = "Comprobando…";
-      try { const k = await C.key($("#lockPass").value, C.unb64(pkg.s)); await tryKey(pkg, k, $("#lockRem").checked); }
-      catch (err) { msg.textContent = "Contraseña incorrecta"; }
-    });
-  })().catch((e) => { $("#lock").style.display = "flex"; $("#lockMsg").textContent = "No se pudo cargar los datos (" + e.message + ")"; });
+  $("#loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); const m = $("#loginMsg"); m.textContent = "Entrando…";
+    try { await S.signIn($("#loginMail").value.trim(), $("#loginPass").value); m.textContent = ""; await cargar(); }
+    catch (err) { m.textContent = "No se pudo entrar: " + err.message; }
+  });
+  $("#importForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); const m = $("#importMsg"); m.textContent = "Descifrando…";
+    try {
+      const pkg = await (await fetch("data.enc", { cache: "no-cache" })).json(), k = await FinCrypto.key($("#importPass").value, FinCrypto.unb64(pkg.s));
+      let text; try { text = await FinCrypto.decryptWithKey(pkg, k); } catch (err) { m.textContent = "Contraseña de los datos incorrecta"; return; }
+      const seed = JSON.parse(text);
+      await S.importSeed(seed, (a, b) => { m.textContent = `Subiendo movimientos ${a} / ${b}…`; });
+      m.textContent = "Importado. Abriendo…"; await start(seed);
+    } catch (err) { m.textContent = "Error: " + err.message; }
+  });
+  if (S.hasSession()) cargar(); else show("sLogin");
 })();

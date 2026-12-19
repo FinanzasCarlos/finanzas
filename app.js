@@ -3,11 +3,14 @@
   "use strict";
   const { Engine, MESES, eomYm, addMonths, monthsBetween, r2 } = window.FinEngine;
   const C = window.FinCharts, { eur, eur0, pct, lblYm, esc } = C;
-  const eng = new Engine(window.SEED);
+  let eng, first, last, years, LY, LM;
   const today = new Date().toISOString().slice(0, 10);
-  const first = eng.primerMes(), last = eng.ultimoMes();
-  const years = []; for (let y = Number(first.slice(0, 4)); y <= Number(last.slice(0, 4)); y++) years.push(y);
-  const LY = Number(last.slice(0, 4)), LM = Number(last.slice(5, 7));
+  function calc() {
+    eng = new Engine(window.SEED); first = eng.primerMes(); last = eng.ultimoMes();
+    years = []; for (let y = Number(first.slice(0, 4)); y <= Number(last.slice(0, 4)); y++) years.push(y);
+    LY = Number(last.slice(0, 4)); LM = Number(last.slice(5, 7));
+  }
+  calc();
 
   const S = Object.assign({
     tab: "saldo", sub: { gastos: "periodo", inv: "bolsa" },
@@ -195,7 +198,7 @@
     return seg("sub.inv", [["bolsa", "Inversiones"], ["casa", "Casa"], ["hip", "Hipoteca"]], sub) + (sub === "bolsa" ? vBolsa() : sub === "casa" ? vCasa() : vHipoteca());
   }
 
-  /* ================= INPUTS / AÑADIR (próximas fases) ================= */
+  /* ================= utilidades de edición ================= */
   function download(name, text, type) {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: type || "text/csv;charset=utf-8" })); a.download = name; document.body.appendChild(a); a.click(); a.remove();
   }
@@ -207,44 +210,270 @@
     const rows = window.SEED.datos.slice().sort((a, b) => a.id - b.id).map((d) => [d.id, fechaEs(d.fecha), d.mesCobee ? d.mesCobee.slice(5) + "/" + d.mesCobee.slice(0, 4) : "", d.cuenta, d.tipo, d.cat, d.concepto, numEs(d.importe), d.vinc ?? "", d.grupo ?? "", d.revisar, d.filaOrig ?? "", d.catAnt].map(csvEsc).join(";"));
     download("Datos.csv", "\ufeff" + head.join(";") + "\n" + rows.join("\n") + "\n");
   }
-  function vInputs() {
-    let h = card("Inputs (fase 2)", `<p>Aquí podrás editar cuentas, presupuestos, categorías, datos de la hipoteca y el valor de mercado de la casa.</p><p class="muted">Se activa en la siguiente fase, cuando la base de datos esté conectada.</p>`);
-    h += card("Copia de seguridad", `<p>Tu base de datos completa se puede sacar siempre a un fichero que abre Excel (columnas A:M de Datos, separador «;», coma decimal).</p><div class="btns"><button class="btn" data-act="csv">Exportar Datos (.csv)</button><button class="btn sec" data-act="json">Exportar todo (.json)</button></div>`);
-    h += card("Cuentas", tbl(["Cuenta", "Tipo", "Suma", "Saldo inicial"], window.SEED.cuentas.map((c) => tr([esc(c.cuenta), esc(c.tipo || ""), c.suma ? "Sí" : "No", eur(c.inicial)]))));
+  function exportInv() {
+    const rows = ["Inversión;Mes;Aportado;Valor"]; const k = {};
+    window.SEED.invAport.forEach((a) => { (k[a.inv + "|" + a.mes] = k[a.inv + "|" + a.mes] || { inv: a.inv, mes: a.mes }).ap = a.importe; });
+    window.SEED.invValor.forEach((a) => { (k[a.inv + "|" + a.mes] = k[a.inv + "|" + a.mes] || { inv: a.inv, mes: a.mes }).va = a.valor; });
+    Object.values(k).sort((a, b) => a.mes.localeCompare(b.mes) || a.inv.localeCompare(b.inv)).forEach((x) => rows.push([x.inv, x.mes, x.ap == null ? "" : numEs(x.ap), x.va == null ? "" : numEs(x.va)].map(csvEsc).join(";")));
+    download("Inv_datos.csv", "\ufeff" + rows.join("\n") + "\n");
+  }
+  let toastT;
+  function toast(msg, bad) {
+    let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; document.body.appendChild(t); }
+    t.textContent = msg; t.className = bad ? "bad on" : "on"; clearTimeout(toastT); toastT = setTimeout(() => { t.className = ""; }, bad ? 6000 : 2500);
+  }
+  async function guard(fn, okMsg) { try { await fn(); if (okMsg) toast(okMsg); } catch (e) { console.error(e); toast(e.message || String(e), true); } }
+  const Store = () => window.FinStore;
+  const val = (sel, root) => { const el = (root || document).querySelector(sel); return el ? el.value : ""; };
+  const num = (v) => { v = String(v).trim().replace(/\./g, (m, o, str) => (str.includes(",") ? "" : m)).replace(",", "."); const x = Number(v); return v === "" || isNaN(x) ? null : x; };
+  const TIPOS = ["Gasto", "Ingreso", "Reembolso", "Traspaso", "Agrupado", "Ajuste"];
+  const opts = (list, v) => list.map((x) => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join("");
+  const catList = () => window.SEED.listas.map((l) => l.cat);
+  const cuentaList = () => window.SEED.cuentas.map((c) => c.cuenta);
+  async function refreshAll() { calc(); render(); }
+
+  /* ================= INPUTS ================= */
+  const ES = { editId: null, movQ: "", invMes: null };
+  function vMovimientos() {
+    const q = (S.movQ || "").toLowerCase();
+    let rows = eng.datos.slice().sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : b.id - a.id));
+    if (q) rows = rows.filter((d) => `${d.fecha} ${d.cuenta} ${d.cat} ${d.concepto} ${d.importe} ${d.tipo} #${d.id}`.toLowerCase().includes(q));
+    let h = `<div class="filters"><label style="flex:1">Buscar<input type="search" data-k="movQ" value="${esc(S.movQ || "")}" placeholder="concepto, categoría, cuenta, importe…" style="width:100%;font:inherit;padding:7px 9px;border:1px solid var(--ln);border-radius:10px;background:var(--card);color:var(--tx)"></label></div>`;
+    if (ES.editId != null) {
+      const d = window.SEED.datos.find((x) => x.id === ES.editId);
+      if (d) h += `<section class="card edit"><h3>Editar movimiento #${d.id}</h3>${editForm(d)}<div class="btns"><button class="btn" data-act="saveMov">Guardar</button><button class="btn sec" data-act="cancelMov">Cancelar</button><button class="btn danger" data-act="delMov">Borrar${d.grupo ? " (ambas filas)" : ""}</button></div></section>`;
+    }
+    h += `<section class="card"><h3>Movimientos ${q ? "encontrados" : "recientes"}</h3>` + (rows.slice(0, 40).map((d) => `<div class="mov" data-act="editMov" data-id="${d.id}"><div><b>${esc(d.concepto || "(sin concepto)")}</b><small class="sub">${fechaEs(d.fecha)} · ${esc(d.cuenta)} · ${esc(d.tipo)}${d.cat ? " · " + esc(d.cat) : ""}${d.revisar ? " · ⚑ revisar" : ""}</small></div><span class="${cls(d.importe)}">${eur(d.importe)}</span></div>`).join("") || '<p class="muted">Nada encontrado.</p>') + (rows.length > 40 ? `<p class="muted">Mostrando 40 de ${rows.length}. Usa el buscador.</p>` : "") + "</section>";
     return h;
   }
+  function editForm(d) {
+    return `<div class="fgrid" id="ed">
+      <label>Fecha<input type="date" id="ed_fecha" value="${d.fecha}"></label><label>Importe<input type="text" inputmode="decimal" id="ed_importe" value="${String(d.importe).replace(".", ",")}"></label>
+      <label>Cuenta<select id="ed_cuenta">${opts(cuentaList(), d.cuenta)}</select></label><label>Tipo<select id="ed_tipo">${opts(TIPOS, d.tipo)}</select></label>
+      <label class="wide">Categoría<select id="ed_cat"><option value=""></option>${opts(catList(), d.cat)}</select></label>
+      <label class="wide">Concepto<input type="text" id="ed_concepto" value="${esc(d.concepto)}"></label>
+      <label>Mes Cobee<input type="month" id="ed_mes" value="${d.mesCobee || ""}"></label><label>Vinculado a (ID)<input type="text" inputmode="numeric" id="ed_vinc" value="${d.vinc ?? ""}"></label>
+      <label>Grupo traspaso<input type="text" inputmode="numeric" id="ed_grupo" value="${d.grupo ?? ""}"></label><label>Revisar<select id="ed_rev"><option value=""></option><option ${d.revisar === "Sí" ? "selected" : ""}>Sí</option></select></label></div>`;
+  }
+  async function saveMov() {
+    const d = window.SEED.datos.find((x) => x.id === ES.editId); if (!d) return;
+    const n = num(val("#ed_importe")); if (n == null) throw new Error("Importe no válido");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(val("#ed_fecha"))) throw new Error("Fecha no válida");
+    const nd = Object.assign({}, d, { fecha: val("#ed_fecha"), importe: n, cuenta: val("#ed_cuenta"), tipo: val("#ed_tipo"), cat: val("#ed_cat"), concepto: val("#ed_concepto").trim(), mesCobee: val("#ed_mes"),
+      vinc: num(val("#ed_vinc")), grupo: num(val("#ed_grupo")), revisar: val("#ed_rev") });
+    await Store().updateDato(nd); Object.assign(d, nd); ES.editId = null; await refreshAll();
+  }
+  async function delMov() {
+    const d = window.SEED.datos.find((x) => x.id === ES.editId); if (!d) return;
+    const ids = d.grupo ? window.SEED.datos.filter((x) => x.grupo === d.grupo && x.tipo === "Traspaso").map((x) => x.id) : [d.id];
+    if (!confirm(`¿Borrar ${ids.length > 1 ? "las " + ids.length + " filas del traspaso" : "este movimiento"}?\n${d.concepto} · ${eur(d.importe)}`)) return;
+    await Store().deleteDatos(ids); window.SEED.datos = window.SEED.datos.filter((x) => !ids.includes(x.id)); ES.editId = null; await refreshAll();
+  }
+
+  function vCuentas() {
+    const f = window.SEED.fianza || {};
+    let h = card("Cuentas", `<div class="tw"><table><thead><tr><th>Cuenta</th><th>Tipo</th><th class="r">Suma</th><th class="r">Saldo inicial</th></tr></thead><tbody>` +
+      window.SEED.cuentas.map((c, i) => `<tr><td>${esc(c.cuenta)}<small class="sub">grupo: ${esc(c.grupo)}</small></td><td><select data-ci="${i}" data-cf="tipo">${opts(["Banco", "Inversión", "Tarjeta sin saldo", "Sin cuenta"], c.tipo)}</select></td><td class="r"><input type="checkbox" data-ci="${i}" data-cf="suma" ${c.suma ? "checked" : ""}></td><td class="r"><input class="in" type="text" inputmode="decimal" data-ci="${i}" data-cf="inicial" value="${String(c.inicial).replace(".", ",")}"></td></tr>`).join("") +
+      `</tbody></table></div><div class="btns"><button class="btn" data-act="saveCuentas">Guardar cuentas</button></div><p class="muted">Los nombres no se pueden cambiar porque los usan tus movimientos.</p>`);
+    h += card("Fianza descontada del saldo", `<div class="fgrid"><label>Importe (€)<input type="text" inputmode="decimal" id="fz_imp" value="${String(f.importe ?? 0).replace(".", ",")}"></label><label>Desde<input type="date" id="fz_desde" value="${f.desde || ""}"></label></div><p class="muted">Se resta de Imagin Ahorro a partir de esa fecha.</p><div class="btns"><button class="btn" data-act="saveFianza">Guardar fianza</button></div>`);
+    h += card("Añadir cuenta", `<div class="fgrid"><label>Nombre<input type="text" id="nc_nombre"></label><label>Tipo<select id="nc_tipo">${opts(["Banco", "Inversión"], "Banco")}</select></label></div><div class="btns"><button class="btn sec" data-act="addCuenta">Añadir cuenta</button></div>`);
+    return h;
+  }
+  async function saveCuentas() {
+    const cs = window.SEED.cuentas.map((c) => Object.assign({}, c));
+    document.querySelectorAll("[data-ci]").forEach((el) => { const c = cs[Number(el.dataset.ci)], f = el.dataset.cf; if (f === "suma") c.suma = el.checked; else if (f === "inicial") { const n = num(el.value); if (n == null) throw new Error("Saldo inicial no válido en " + c.cuenta); c.inicial = n; } else c[f] = el.value; });
+    await Store().saveKV("cuentas", cs); window.SEED.cuentas = cs; await refreshAll();
+  }
+  async function saveFianza() {
+    const n = num(val("#fz_imp")); if (n == null) throw new Error("Importe no válido");
+    const fz = { importe: n, desde: val("#fz_desde") || null }; await Store().saveKV("fianza", fz); window.SEED.fianza = fz; await refreshAll();
+  }
+  async function addCuenta() {
+    const nm = val("#nc_nombre").trim(); if (!nm) throw new Error("Escribe el nombre");
+    if (window.SEED.cuentas.some((c) => c.cuenta.toLowerCase() === nm.toLowerCase())) throw new Error("Ya existe esa cuenta");
+    const cs = window.SEED.cuentas.concat([{ cuenta: nm, grupo: nm, suma: true, inicial: 0, tipo: val("#nc_tipo"), nota: "" }]);
+    await Store().saveKV("cuentas", cs); window.SEED.cuentas = cs; await refreshAll();
+  }
+
+  function vPres() {
+    const G = ["Ingreso", "Fijo", "Variable", "Casa", "Otro"], P = ["Mensual", "Anual", "Solo año completo", "Puntual"];
+    let h = "";
+    G.forEach((g) => {
+      const rows = window.SEED.listas.map((l, i) => [l, i]).filter(([l]) => l.grupo === g);
+      if (!rows.length) return;
+      h += card(g === "Otro" ? "Otras" : g === "Ingreso" ? "Ingresos" : g === "Fijo" ? "Gastos fijos" : g === "Variable" ? "Gastos variables" : "Casa", `<div class="tw"><table><thead><tr><th>Categoría</th><th class="r">Presupuesto</th><th>Periodo</th><th class="r">Extra</th></tr></thead><tbody>` + rows.map(([l, i]) =>
+        `<tr><td>${esc(l.cat)}</td><td class="r"><input class="in" type="text" inputmode="decimal" data-li="${i}" data-lf="presupuesto" value="${l.presupuesto == null ? "" : String(l.presupuesto).replace(".", ",")}"></td><td><select data-li="${i}" data-lf="period"><option value=""></option>${opts(P, l.period)}</select></td><td class="r"><input class="in" type="text" inputmode="decimal" data-li="${i}" data-lf="extra" value="${l.extra == null || l.extra === "" ? "" : String(l.extra).replace(".", ",")}"></td></tr>`).join("") + "</tbody></table></div>");
+    });
+    h += `<div class="btns" style="margin-bottom:12px"><button class="btn" data-act="savePres">Guardar presupuestos</button></div><p class="muted">«Extra» se suma solo cuando el periodo elegido es de 12 meses.</p>`;
+    h += card("Añadir categoría", `<div class="fgrid"><label>Grupo<select id="nk_grupo">${opts(["Ingreso", "Fijo", "Variable", "Casa"], "Variable")}</select></label><label>Nombre<input type="text" id="nk_nombre"></label></div><div class="btns"><button class="btn sec" data-act="addCat">Añadir categoría</button></div>`);
+    return h;
+  }
+  async function savePres() {
+    const ls = window.SEED.listas.map((l) => Object.assign({}, l));
+    document.querySelectorAll("[data-li]").forEach((el) => { const l = ls[Number(el.dataset.li)], f = el.dataset.lf;
+      if (f === "period") l.period = el.value || null; else { const raw = el.value.trim(); if (raw === "") l[f] = null; else { const n = num(raw); if (n == null) throw new Error("Importe no válido en " + l.cat); l[f] = n; } } });
+    await Store().saveKV("listas", ls); window.SEED.listas = ls; await refreshAll();
+  }
+  async function addCat() {
+    const nm = val("#nk_nombre").trim(); if (!nm) throw new Error("Escribe el nombre");
+    if (window.SEED.listas.some((l) => l.cat.toLowerCase() === nm.toLowerCase())) throw new Error("Ya existe esa categoría");
+    const ls = window.SEED.listas.concat([{ grupo: val("#nk_grupo"), cat: nm, presupuesto: null, period: "Mensual", extra: null }]);
+    await Store().saveKV("listas", ls); window.SEED.listas = ls; await refreshAll();
+  }
+
+  function vInvInputs() {
+    const mes = ES.invMes || last, metas = window.SEED.invMeta;
+    const ap = (n) => window.SEED.invAport.filter((a) => a.inv === n && a.mes === mes).reduce((s, a) => s + a.importe, 0), vl = (n) => { const x = window.SEED.invValor.find((a) => a.inv === n && a.mes === mes); return x ? x.valor : null; };
+    const act = metas.filter((m) => m.estado !== "Cerrada" || (m.fin && m.fin.slice(0, 7) >= mes));
+    let h = card("Cierre de mes: aportado y valor", `<div class="filters"><label>Mes ${`<input type="month" id="iv_mes" value="${mes}">`}</label></div>` +
+      `<div class="tw"><table><thead><tr><th>Inversión</th><th class="r">Aportado</th><th class="r">Valor a fin de mes</th></tr></thead><tbody>` +
+      act.map((m, i) => { const a = ap(m.nombre), v = vl(m.nombre); return `<tr><td>${esc(m.nombre)}<small class="sub">${esc(m.plataforma || "")}</small></td><td class="r"><input class="in" type="text" inputmode="decimal" data-iv="${esc(m.nombre)}" data-ivf="ap" value="${a ? String(a).replace(".", ",") : ""}"></td><td class="r"><input class="in" type="text" inputmode="decimal" data-iv="${esc(m.nombre)}" data-ivf="va" value="${v == null ? "" : String(v).replace(".", ",")}"></td></tr>`; }).join("") +
+      `</tbody></table></div><div class="btns"><button class="btn" data-act="saveIv">Guardar mes</button></div><p class="muted">Las aportaciones de un mes no aparecen en Inversiones hasta que anotes el valor de ese mes. Deja en blanco lo que no quieras guardar.</p>`);
+    h += card("Estado de cada inversión", `<div class="tw"><table><thead><tr><th>Inversión</th><th>Estado</th><th>Inicio</th><th>Fin</th></tr></thead><tbody>` + metas.map((m, i) => `<tr><td>${esc(m.nombre)}</td><td><select data-mi="${i}" data-mf="estado">${opts(["Activa", "Cerrada"], m.estado)}</select></td><td><input type="date" data-mi="${i}" data-mf="inicio" value="${m.inicio || ""}"></td><td><input type="date" data-mi="${i}" data-mf="fin" value="${m.fin || ""}"></td></tr>`).join("") + `</tbody></table></div><div class="btns"><button class="btn" data-act="saveMeta">Guardar estados</button></div>`);
+    h += card("Nueva inversión", `<div class="fgrid"><label>Nombre<input type="text" id="ni_nombre"></label><label>Tipo<input type="text" id="ni_tipo" placeholder="Fondo, ETF, Cripto…"></label><label>Plataforma<input type="text" id="ni_plat"></label><label>Cuenta<select id="ni_cuenta">${opts(window.SEED.cuentas.filter((c) => c.tipo === "Inversión").map((c) => c.cuenta), "")}</select></label><label>Inicio<input type="date" id="ni_ini" value="${today}"></label></div><div class="btns"><button class="btn sec" data-act="addInv">Añadir inversión</button></div>`);
+    return h;
+  }
+  async function saveIv() {
+    const mes = val("#iv_mes") || last, S0 = window.SEED; const ap = S0.invAport.filter((a) => a.mes !== mes), vl = S0.invValor.filter((a) => a.mes !== mes);
+    const keep = S0.invAport.filter((a) => a.mes === mes), keepV = S0.invValor.filter((a) => a.mes === mes), names = new Set();
+    document.querySelectorAll("[data-iv]").forEach((el) => names.add(el.dataset.iv));
+    keep.filter((a) => !names.has(a.inv)).forEach((a) => ap.push(a)); keepV.filter((a) => !names.has(a.inv)).forEach((a) => vl.push(a));
+    names.forEach((nm) => { const a = num(val(`[data-iv="${nm.replace(/"/g, '\\"')}"][data-ivf="ap"]`)), v = num(val(`[data-iv="${nm.replace(/"/g, '\\"')}"][data-ivf="va"]`));
+      if (a != null && a !== 0) ap.push({ inv: nm, mes, importe: a }); if (v != null) vl.push({ inv: nm, mes, valor: v }); });
+    await Store().saveKV("invAport", ap); await Store().saveKV("invValor", vl); S0.invAport = ap; S0.invValor = vl; await refreshAll();
+  }
+  async function saveMeta() {
+    const ms = window.SEED.invMeta.map((m) => Object.assign({}, m));
+    document.querySelectorAll("[data-mi]").forEach((el) => { const m = ms[Number(el.dataset.mi)]; m[el.dataset.mf] = el.value || null; });
+    await Store().saveKV("invMeta", ms); window.SEED.invMeta = ms; await refreshAll();
+  }
+  async function addInv() {
+    const nm = val("#ni_nombre").trim(); if (!nm) throw new Error("Escribe el nombre");
+    if (window.SEED.invMeta.some((m) => m.nombre.toLowerCase() === nm.toLowerCase())) throw new Error("Ya existe");
+    if (!val("#ni_cuenta")) throw new Error("Crea antes la cuenta de inversión (pestaña Cuentas)");
+    const ms = window.SEED.invMeta.concat([{ col: window.SEED.invMeta.length, nombre: nm, tipo: val("#ni_tipo"), plataforma: val("#ni_plat"), cuenta: val("#ni_cuenta"), estado: "Activa", inicio: val("#ni_ini") || today, fin: null }]);
+    await Store().saveKV("invMeta", ms); window.SEED.invMeta = ms; await refreshAll();
+  }
+
+  function vOtros() {
+    const h0 = window.SEED.hipoteca;
+    let h = card("Vivienda", `<div class="fgrid"><label>Precio de compra<input type="text" inputmode="decimal" id="hp_precio" value="${String(h0.precio).replace(".", ",")}"></label><label>Valor de mercado actual<input type="text" inputmode="decimal" id="hp_valor" value="${String(h0.valorMercado).replace(".", ",")}"></label><label>Renta mensual<input type="text" inputmode="decimal" id="hp_renta" value="${String(h0.renta).replace(".", ",")}"></label><label>Gastos mensuales<input type="text" inputmode="decimal" id="hp_gm" value="${String(h0.gastosMes).replace(".", ",")}"></label></div><div class="btns"><button class="btn" data-act="saveHip">Guardar vivienda</button></div><p class="muted">El cuadro de cuotas de la hipoteca (capital ${eur0(h0.capital)}, ${h0.plazo} años) es fijo; si cambia el tipo de interés, dímelo y lo recalculo.</p>`);
+    h += card("Copia de seguridad (Excel)", `<p>Tus datos están en la base de datos, pero puedes sacarlos cuando quieras en el formato de tu Excel (Datos: columnas A:M, separador «;»).</p><div class="btns"><button class="btn" data-act="csv">Datos (.csv)</button><button class="btn sec" data-act="csvinv">Inv datos (.csv)</button><button class="btn sec" data-act="json">Todo (.json)</button></div>`);
+    h += card("Sesión", `<div class="btns"><button class="btn danger" data-act="logout">Cerrar sesión</button></div>`);
+    return h;
+  }
+  async function saveHip() {
+    const f = (id) => { const n = num(val(id)); if (n == null) throw new Error("Número no válido"); return n; };
+    const hp = Object.assign({}, window.SEED.hipoteca, { precio: f("#hp_precio"), valorMercado: f("#hp_valor"), renta: f("#hp_renta"), gastosMes: f("#hp_gm") });
+    await Store().saveKV("hipoteca", hp); window.SEED.hipoteca = hp; await refreshAll();
+  }
+
+  function vInputs() {
+    const sub = S.sub.inputs || "mov";
+    return seg("sub.inputs", [["mov", "Movimientos"], ["cuentas", "Cuentas"], ["pres", "Presupuestos"], ["inv", "Inversiones"], ["otros", "Otros"]], sub) +
+      (sub === "mov" ? vMovimientos() : sub === "cuentas" ? vCuentas() : sub === "pres" ? vPres() : sub === "inv" ? vInvInputs() : vOtros());
+  }
+
+  /* ================= AÑADIR ================= */
+  const A = { texto: "", res: null };
+  function fichaRow(f, i) {
+    const tras = f.tipo === "Traspaso";
+    return `<div class="ficha ${f._dup ? "dup" : ""} ${f.revisar === "Sí" ? "rev" : ""}"><div class="fh"><b>${i + 1}. ${esc(f.tipo)} · ${esc(f.cuenta)}</b><button class="x" data-act="aDel" data-i="${i}">✕</button></div>
+      <div class="fgrid"><label>Fecha<input type="date" data-i="${i}" data-f="fecha" value="${f.fecha}"></label><label>Importe<input type="text" inputmode="decimal" data-i="${i}" data-f="importe" value="${String(f.importe).replace(".", ",")}"></label>
+      <label>Cuenta<select data-i="${i}" data-f="cuenta">${opts(cuentaList(), f.cuenta)}</select></label><label>Tipo<select data-i="${i}" data-f="tipo">${opts(TIPOS, f.tipo)}</select></label>
+      ${tras ? "" : `<label class="wide">Categoría<select data-i="${i}" data-f="cat"><option value=""></option>${opts(catList(), f.cat)}</select></label>`}
+      <label class="wide">Concepto<input type="text" data-i="${i}" data-f="concepto" value="${esc(f.concepto)}"></label>
+      ${f.cuenta === "Cobee" ? `<label>Mes Cobee<input type="month" data-i="${i}" data-f="mesCobee" value="${f.mesCobee || ""}"></label>` : ""}
+      ${f.tipo === "Reembolso" ? (f.vincLocal != null ? `<label>Vinculado a<input type="text" value="fila ${f.vincLocal + 1} de esta lista" disabled></label>` : `<label>Vinculado a (ID)<input type="text" inputmode="numeric" data-i="${i}" data-f="vinc" value="${f.vinc ?? ""}"></label>`) : ""}
+      <label>Revisar<select data-i="${i}" data-f="revisar"><option value=""></option><option ${f.revisar === "Sí" ? "selected" : ""}>Sí</option></select></label></div>
+      ${f.grupoKey ? `<p class="muted">Traspaso: las dos filas comparten el mismo grupo (se asigna al guardar).</p>` : ""}${f._nota ? `<p class="muted">⚑ ${esc(f._nota)}</p>` : ""}</div>`;
+  }
   function vAnadir() {
-    return card("Añadir movimiento (fase 3)", `<p>Aquí grabarás un audio: la app lo transcribirá, interpretará el movimiento con tu histórico (concepto con el mismo formato que meses anteriores, traspasos con sus dos filas, reembolsos, Cobee, dietas, aportaciones y valores de inversiones) y te mostrará la ficha para confirmar antes de guardar.</p>
-      <ul class="muted"><li>Dietas pendientes: se anotará un «Otros ingresos» negativo.</li><li>Aportaciones de inversión: se registran en la fecha real y no se muestran en Inversiones hasta valorar.</li></ul>`);
+    let h = card("Dicta o escribe el movimiento", `<textarea id="a_txt" rows="4" placeholder="Ej.: ayer pagué 45,30 euros en Mercadona con Imagin">${esc(A.texto)}</textarea>
+      <p class="muted">En el iPhone: pulsa el micrófono del teclado para dictar (gratis y sin salir del móvil). Puedes decir varios movimientos seguidos.</p>
+      <div class="btns"><button class="btn" data-act="aInterp">Interpretar</button><button class="btn sec" data-act="aManual">Fila manual</button></div>`);
+    const r = A.res;
+    if (r) {
+      if (r.avisos.length) h += `<section class="card warn2"><h3>Avisos</h3><ul>${r.avisos.map((a) => `<li>${esc(a)}</li>`).join("")}</ul></section>`;
+      if (r.invAport.length || r.invValor.length) h += `<section class="card"><h3>Inversiones</h3><ul>${r.invAport.map((a) => `<li>Aportación ${esc(a.inv)} ${lblYm(a.mes)}: <b>${eur(a.importe)}</b></li>`).join("")}${r.invValor.map((a) => `<li>Valor ${esc(a.inv)} ${lblYm(a.mes)}: <b>${eur(a.valor)}</b></li>`).join("")}</ul><p class="muted">Se guardan en «Inv datos», no en Datos.</p></section>`;
+      h += r.filas.map(fichaRow).join("");
+      if (r.filas.length || r.invAport.length || r.invValor.length) h += `<div class="btns sticky"><button class="btn" data-act="aSave">Guardar ${r.filas.length ? r.filas.length + " fila" + (r.filas.length > 1 ? "s" : "") : ""}${r.invAport.length + r.invValor.length ? " + inversiones" : ""}</button><button class="btn sec" data-act="aClear">Descartar</button></div>`;
+    }
+    h += card("Grabar audio", `<p class="muted">La grabación con transcripción automática se añadirá en el siguiente paso (necesita la cuenta gratuita de Groq). Mientras tanto, el micrófono del teclado hace lo mismo.</p>`);
+    return h;
+  }
+  function aInterp() {
+    A.texto = val("#a_txt");
+    const rs = window.FinParser.interpretar(A.texto, { hoy: today, datos: window.SEED.datos, cuentas: window.SEED.cuentas, listas: window.SEED.listas, invMeta: window.SEED.invMeta });
+    A.res = rs; render();
+  }
+  async function aSave() {
+    const r = A.res, S0 = window.SEED; if (!r) return;
+    for (const f of r.filas) { if (!/^\d{4}-\d{2}-\d{2}$/.test(f.fecha)) throw new Error("Fecha no válida"); if (!isFinite(f.importe) || f.importe === 0) throw new Error("Importe no válido"); if (!f.cuenta) throw new Error("Falta la cuenta"); if (f.tipo !== "Traspaso" && !f.cat) throw new Error("Falta la categoría en «" + f.concepto + "»"); if (f.cuenta === "Cobee" && !f.mesCobee) throw new Error("Falta Mes Cobee"); }
+    let nid = Math.max(0, ...S0.datos.map((d) => d.id)) + 1, ng = Math.max(0, ...S0.datos.map((d) => d.grupo || 0)) + 1; const gm = {}, ids = r.filas.map(() => nid++);
+    const rows = r.filas.map((f, i) => { if (f.grupoKey && !gm[f.grupoKey]) gm[f.grupoKey] = ng++;
+      return { id: ids[i], fecha: f.fecha, mesCobee: f.cuenta === "Cobee" ? f.mesCobee : "", cuenta: f.cuenta, tipo: f.tipo, cat: f.tipo === "Traspaso" ? "" : f.cat, concepto: f.concepto.trim(), importe: f.importe, vinc: f.vincLocal != null ? ids[f.vincLocal] : (f.vinc || null), grupo: f.grupoKey ? gm[f.grupoKey] : null, revisar: f.revisar || "", filaOrig: null, catAnt: "" }; });
+    if (rows.length) { await Store().insertDatos(rows); rows.forEach((x) => S0.datos.push(x)); }
+    if (r.invAport.length) { const ap = S0.invAport.map((a) => Object.assign({}, a)); r.invAport.forEach((n) => { const e = ap.find((a) => a.inv === n.inv && a.mes === n.mes); if (e) e.importe = Math.round((e.importe + n.importe) * 100) / 100; else ap.push(Object.assign({}, n)); }); await Store().saveKV("invAport", ap); S0.invAport = ap; }
+    if (r.invValor.length) { const vl = S0.invValor.map((a) => Object.assign({}, a)); r.invValor.forEach((n) => { const e = vl.find((a) => a.inv === n.inv && a.mes === n.mes); if (e) e.valor = n.valor; else vl.push(Object.assign({}, n)); }); await Store().saveKV("invValor", vl); S0.invValor = vl; }
+    A.res = null; A.texto = ""; await refreshAll();
   }
 
   /* ================= render ================= */
   const TABS = [["saldo", "Saldo", "◎", vSaldo], ["gastos", "Gastos", "▥", vGastos], ["inv", "Inversión", "↗", vInv], ["inputs", "Inputs", "⚙", vInputs], ["anadir", "Añadir", "＋", vAnadir]];
   function render() {
     const t = TABS.find((x) => x[0] === S.tab) || TABS[0]; jobs.length = 0;
-    const sc = window.scrollY;
+    const sc = window.scrollY; if (!S.sub) S.sub = {};
     $("#view").innerHTML = `<h1>${t[1] === "Gastos" ? "Ingresos y gastos" : t[1] === "Inv" ? "Inversiones" : t[1]}</h1>` + t[3]();
     $("#tabs").innerHTML = TABS.map((x) => `<button data-tab="${x[0]}" class="${x[0] === S.tab ? "on" : ""}"><span>${x[2]}</span>${x[1]}</button>`).join("");
     jobs.forEach((j) => { try { j(); } catch (e) { console.error(e); } });
     window.scrollTo(0, sc); save();
   }
   document.addEventListener("click", (e) => {
-    const b = e.target.closest("button"); if (!b) return;
+    const b = e.target.closest("button, [data-act]"); if (!b) return;
     if (b.dataset.tab) { S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); }
     else if (b.dataset.seg) { const [a, k] = b.dataset.seg.split("."); if (k) S[a][k] = b.dataset.v; else S[a] = b.dataset.v; render(); }
     else if (b.dataset.chip) { S.igYear = LY; if (b.dataset.chip === "mes") { S.igDesde = LM; S.igHasta = LM; } else { S.igDesde = 1; S.igHasta = 12; } render(); }
-    else if (b.dataset.act === "csv") exportDatos();
+    else if (b.dataset.act) actions(b);
+    else if (false) exportDatos();
     else if (b.dataset.act === "json") download("finanzas_backup.json", JSON.stringify(window.SEED), "application/json");
   });
+  function actions(b) {
+    const a = b.dataset.act;
+    if (a === "csv") exportDatos(); else if (a === "csvinv") exportInv();
+    else if (a === "json") download("finanzas_backup.json", JSON.stringify(window.SEED), "application/json");
+    else if (a === "logout") { if (confirm("¿Cerrar sesión?")) { Store().signOut(); location.reload(); } }
+    else if (a === "editMov") { ES.editId = Number(b.dataset.id); render(); window.scrollTo(0, 0); }
+    else if (a === "cancelMov") { ES.editId = null; render(); }
+    else if (a === "saveMov") guard(saveMov, "Guardado"); else if (a === "delMov") guard(delMov, "Borrado");
+    else if (a === "saveCuentas") guard(saveCuentas, "Cuentas guardadas"); else if (a === "saveFianza") guard(saveFianza, "Guardado"); else if (a === "addCuenta") guard(addCuenta, "Cuenta añadida");
+    else if (a === "savePres") guard(savePres, "Presupuestos guardados"); else if (a === "addCat") guard(addCat, "Categoría añadida");
+    else if (a === "saveIv") guard(saveIv, "Mes guardado"); else if (a === "saveMeta") guard(saveMeta, "Guardado"); else if (a === "addInv") guard(addInv, "Inversión añadida");
+    else if (a === "saveHip") guard(saveHip, "Guardado");
+    else if (a === "aInterp") aInterp(); else if (a === "aManual") { A.texto = val("#a_txt"); A.res = A.res || { filas: [], avisos: [], invAport: [], invValor: [] }; A.res.filas.push({ fecha: today, mesCobee: "", cuenta: window.SEED.cuentas[1] ? window.SEED.cuentas[1].cuenta : "", tipo: "Gasto", cat: "", concepto: "", importe: 0, vinc: null, vincLocal: null, grupoKey: null, revisar: "", _nota: "" }); render(); }
+    else if (a === "aDel") { A.res.filas.splice(Number(b.dataset.i), 1); A.res.filas.forEach((f) => { if (f.vincLocal != null) f.vincLocal = null; }); render(); }
+    else if (a === "aClear") { A.res = null; render(); }
+    else if (a === "aSave") guard(aSave, "Guardado");
+  }
+  document.addEventListener("input", (e) => { if (e.target.id === "a_txt") A.texto = e.target.value; });
   document.addEventListener("change", (e) => {
+    const el = e.target;
+    if (el.dataset && el.dataset.f !== undefined && el.dataset.i !== undefined && A.res) {
+      const f = A.res.filas[Number(el.dataset.i)], k = el.dataset.f; if (!f) return;
+      if (k === "importe") { const n = num(el.value); f[k] = n == null ? 0 : n; } else if (k === "vinc") f[k] = num(el.value); else f[k] = el.value;
+      if (k === "tipo" || k === "cuenta") { if (k === "tipo" && f.tipo === "Gasto" && f.importe > 0) f.importe = -f.importe; render(); }
+      return;
+    }
+    if (el.id === "iv_mes") { ES.invMes = el.value; render(); return; }
     const k = e.target.dataset && e.target.dataset.k; if (!k) return;
     const v = e.target.value; S[k] = /^\d+$/.test(v) && k !== "igYear" && k !== "anioYear" && k !== "casaYear" ? Number(v) : v;
     if (["igYear", "anioYear"].includes(k)) S[k] = Number(v);
     if (k === "casaYear" && v !== "Todo") S[k] = Number(v);
     render();
   });
-  window.addEventListener("resize", () => { clearTimeout(window.__rz); window.__rz = setTimeout(render, 200); });
-  window.__fin = { eng, S, render };
+  let lastW = window.innerWidth;
+  window.addEventListener("resize", () => { clearTimeout(window.__rz); window.__rz = setTimeout(() => { const ae = document.activeElement; if (window.innerWidth !== lastW && !(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName))) { lastW = window.innerWidth; render(); } }, 250); });
+  window.__fin = { get eng() { return eng; }, S, render, A, ES };
   render();
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
