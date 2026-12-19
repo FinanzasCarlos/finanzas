@@ -170,6 +170,35 @@
     const filas = [], avisos = [], invAport = [], invValor = [];
     const modoCuenta = (() => { const c = {}; datos.slice(-150).forEach((r) => { if (r.tipo === "Gasto" && r.cuenta !== "Cobee") c[r.cuenta] = (c[r.cuenta] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1])[0]?.[0] || "Imagin 1"; })();
     let tcount = 0;
+    const FILL = new Set("quiero queria anadir apuntar anotar registrar poner meter apunta apuntame anade anota anotame pon ponme mete registra registrame nuevo nueva movimiento gasto ingreso tipo categoria concepto importe cuenta tarjeta esto es fue sido seria era este esta otro otra he hemos hoy ayer anteayer euros euro eur".split(" "));
+    const catsMen = ctx.listas.filter((l) => l.cat !== "Ingreso Cobee" && l.cat !== "Sin categorizar").map((l) => ({ l, name: norm(l.cat.replace(/^Casa - /, "")) })).filter((x) => x.name.length >= 4 && !/^otros?$/.test(x.name));
+    function catMention(nn) {
+      let best = null;
+      for (const x of catsMen) {
+        const m = new RegExp("(^|[^a-z0-9])(" + esc(x.name) + "s?)(?![a-z0-9])").exec(nn);
+        if (m && (!best || x.name.length > best.len)) best = { l: x.l, start: m.index + m[1].length, end: m.index + m[1].length + m[2].length, len: x.name.length };
+      }
+      return best;
+    }
+    function matchCat(v) { // categoría dicha en voz alta -> categoría de Listas
+      v = norm(v).trim(); if (!v) return null; let best = null;
+      const vt = v.split(/\s+/).filter((w) => w.length > 2);
+      for (const l of ctx.listas) {
+        const full = norm(l.cat), short = norm(l.cat.replace(/^Casa - /, "")); let sc = 0;
+        if (v === full || v === short) sc = 100; else if (full.includes(v) || short.includes(v) || v.includes(short)) sc = 50 + Math.min(v.length, short.length);
+        else { const ct = short.split(/\s+/); const hit = vt.filter((w) => ct.some((c) => c.startsWith(w.slice(0, 5)) || w.startsWith(c.slice(0, 5)))).length; sc = vt.length ? (hit / Math.max(vt.length, ct.length)) * 40 : 0; }
+        if (sc >= 20 && (!best || sc > best.sc)) best = { l, sc };
+      }
+      return best ? best.l : null;
+    }
+    function parseCampos(seg0, n0) {
+      const re = /\b(concepto|categoria|tipo|cuenta|importe|fecha|mes cobee)\b\s*[:,]?\s*/g, marks = []; let m;
+      while ((m = re.exec(n0))) marks.push({ k: m[1], s: m.index, e: m.index + m[0].length });
+      if (!marks.some((x) => x.k === "concepto" || x.k === "categoria" || x.k === "tipo")) return null;
+      const out = {}, cl = (t) => t.replace(/[\s,.;:]+$/, "").replace(/\s+y$/i, "").trim();
+      marks.forEach((x, i) => { const end = i + 1 < marks.length ? marks[i + 1].s : seg0.length; out[x.k] = { n: cl(n0.slice(x.e, end)), o: cl(seg0.slice(x.e, end)) }; });
+      return out;
+    }
 
     const segs = String(texto || "").split(/(?<=[.!?;])\s+|\n+|\s+(?:y luego|y despues|y después|ademas|además|tambien|también)\s+/i).map((s) => s.trim()).filter((s) => /\d/.test(s));
     if (!segs.length) avisos.push("No he encontrado ningún importe en el texto. Escribe, por ejemplo: «ayer pagué 45,30 euros en Mercadona con Imagin».");
@@ -183,12 +212,13 @@
     for (const seg of segs) {
       const n = norm(seg), removed = [];
       const fd = parseFecha(n, hoy); if (fd.span) removed.push(fd.span);
+      const nd = fd.span ? n.slice(0, fd.span[0]) + " ".repeat(fd.span[1] - fd.span[0]) + n.slice(fd.span[1]) : n;
       const cuAll = findCuentas(n, cuentas), seenC = new Set(), cu = cuAll.filter((c) => !seenC.has(c.cuenta) && seenC.add(c.cuenta));
       const valVerb0 = /\b(valor|vale|valen|cierre|valoracion|tengo|esta en|saldo)\b/.test(n);
       let inv = findInv(n, metas, cu); if (inv && inv.meta.estado === "Cerrada" && !valVerb0) inv = null;
       if (inv) removed.push([inv.start, inv.end]);
       // importes (sin los trozos ya consumidos)
-      let nn = n.split("").map((ch, i) => (removed.some(([a, b]) => i >= a && i < b) ? " " : ch)).join("");
+      let nn = n.split("").map((ch, i) => (removed.some(([a, b]) => i >= a && i < b) || cuAll.some((c) => i >= c.start && i < c.end) ? " " : ch)).join("");
       const imps = parseImportes(nn).filter((x) => x.v > 0);
       if (!imps.length) { avisos.push(`«${seg}»: no veo el importe.`); continue; }
       const main = imps.find((x) => x.euro) || imps[0];
@@ -196,7 +226,7 @@
 
       const reemb = /\b(me|nos)\s+(lo\s+|la\s+)?(devuelv|reembols|ha devuelto|han devuelto|devolvi|pag[ao]n? (?:su|la) parte)|\breembols|\bdevoluc|\bme (ha|han) devuelto|\bdevolvi/.test(n);
       const dietas = /dieta/.test(n);
-      let gastoVerb = /\b(pague|pagado|pago|gaste|compre|compra|comi|cene|desayune|almorce|invite|adelante|me cobraron|cargo|cena|comida|almuerzo|desayuno|pedido)/.test(n) || (reemb && /\bme (lo |la )?(devuelve|devuelven|devolvera|devolveran)\b/.test(n));
+      let gastoVerb = /\b(pague|pagado|pago|gaste|compre|compra|comi|cene|desayune|almorce|invite|adelante|me cobraron|cargo)\b/.test(n) || (reemb && /\b(cena|comida|almuerzo|desayuno|pedido)/.test(n)) || (reemb && /\bme (lo |la )?(devuelve|devuelven|devolvera|devolveran)\b/.test(n));
       if (/\b(ha|han) devuelto|devolvi/.test(n)) gastoVerb = false;
       const ingresoVerb = /\b(cobre|cobro|me (han )?(ingresado|ingresaron|pagado|pagaron|transferido|transfirieron|abonado|abonaron)|nomina|ingreso|ingrese|me ha(n)? dado|intereses|me llega|abono)/.test(n);
       const aporVerb = /\b(aport|invert|invirt|meti|meto|inversion)/.test(n);
@@ -207,15 +237,51 @@
 
       if (gastoVerb && reemb) { const rm = n.match(/\s*(y\s+)?(me|nos)\s+(lo\s+|la\s+)?(devuelv|reembols|ha devuelto|han devuelto|devolvi)/); if (rm) removed.push([rm.index, n.length]); }
       // quitar cuentas (con preposición previa) del texto de concepto
-      cuAll.forEach((c) => { let s = c.start; const pre = n.slice(Math.max(0, s - 30), s).match(/(?:(?:con|de|desde|en|a|por|hacia|mi)\s+)?(?:(?:la|mi|el|tu)\s+)?(?:(?:tarjeta|cuenta)\s+(?:de\s+)?)?$/); if (pre) s -= pre[0].length; removed.push([s, c.end]); });
+      cuAll.forEach((c) => { let s = c.start; const pre = n.slice(Math.max(0, s - 30), s).match(/(?:(?:con|de|desde|en|a|por|hacia|mi|origen|destino)\s+)?(?:(?:la|mi|el|tu)\s+)?(?:(?:tarjeta|cuenta)\s+(?:de\s+)?)?$/); if (pre) s -= pre[0].length; removed.push([s, c.end]); });
 
-      const limpio = () => {
-        let t = seg.split("").map((ch, i) => (removed.some(([a, b]) => i >= a && i < b) ? "\u0001" : ch)).join("").replace(/\u0001+/g, " ");
-        t = t.replace(/(?<![\wáéíóúñ])(he|hemos|pagu[eé]|pagado|pago|gast[eé]|compr[eé]|me han|me ha|hoy|ayer|anteayer|euros?|eur|devuelt[oa]s?|devolvi[oó]|devolvieron|reembols\w*|ingresad[oa]s?|ingres[oó]|cobr[eé]|abonad[oa]s?|transferid[oa]s?|(?:a cargo de|pendiente de|por|de) dietas?)(?![\wáéíóúñ])/gi, " ").replace(/\s+/g, " ").trim();
-        t = t.replace(/^(?:(?:de|en|con|a|por|para|el|la|los|las|un|una|del|al|y|,)\s+)+/i, "").replace(/(?:\s+(?:de|en|con|a|por|para|el|la|y|,))+$/i, "").replace(/[,.:;]+$/, "").trim();
-        return cap(t);
+      const limpio = (extra) => {
+        const rem = removed.concat(extra || []);
+        let t = seg.split("").map((ch, i) => (rem.some(([a, b]) => i >= a && i < b) ? "\u0001" : ch)).join("").replace(/\u0001+/g, " ");
+        t = t.replace(/(?<![\wáéíóúñ])(me han|me ha|ingresad[oa]s?|ingres[oó]|cobr[eé]|abonad[oa]s?|transferid[oa]s?|devuelt[oa]s?|devolvi[oó]|devolvieron|reembols\w*|pagu[eé]|pagado|pago|gast[eé]|compr[eé]|(?:a cargo de|pendiente de|por|de) dietas?)(?![\wáéíóúñ])/gi, " ");
+        const PREP = new Set("de en con a por para el la los las un una del al y que como o".split(" "));
+        const clauses = t.split(/[,;]+/).map((c) => {
+          let w = c.split(/\s+/).filter((x) => x && !FILL.has(norm(x).replace(/[^a-z0-9&]/g, "")));
+          const isP = (x) => PREP.has(norm(x).replace(/[^a-z0-9&]/g, ""));
+          while (w.length && isP(w[0])) w.shift(); while (w.length && isP(w[w.length - 1])) w.pop();
+          return w;
+        }).filter((w) => w.length);
+        let w = [].concat(...clauses).map((x) => x.replace(/[.:]+$/, "")); if (w.length > 5) w = w.slice(0, 5);
+        return cap(w.join(" "));
       };
+      const cmen = catMention(nd); // categoría nombrada en voz alta (p. ej. «restaurantes»)
+      const limpioSinCat = () => { const c = cmen && cmen.l.grupo !== "Ingreso" ? limpio([[cmen.start, cmen.end]]) : ""; return c || limpio(); };
 
+      /* --- dictado estructurado: «cuenta Cobee, tipo ingreso, categoría otros ingresos, concepto comida BBVA, importe menos 9,30» --- */
+      const st = parseCampos(seg, nd);
+      {
+        if (st) {
+          const tm = { ingreso: "Ingreso", gasto: "Gasto", reembolso: "Reembolso", agrupado: "Agrupado", ajuste: "Ajuste" };
+          const tipo = st.tipo ? tm[st.tipo.n.split(/\s+/)[0]] : null;
+          if (st.tipo && /^traspas/.test(st.tipo.n)) { /* los traspasos siguen el camino normal */ }
+          else {
+            let rev = "";
+            const impTxt = st.importe ? st.importe.n : nd, ii = parseImportes(impTxt).filter((x) => x.v > 0)[0];
+            const mag = ii ? ii.v : importe, neg = /(^|[^a-z0-9])(menos|negativ\w*)(?![a-z])|(^|\s)-\s?\d/.test(impTxt);
+            const tp = tipo || "Gasto";
+            let cuenta = st.cuenta ? (findCuentas(st.cuenta.n, cuentas)[0] || {}).cuenta : (cu[0] || {}).cuenta;
+            if (!cuenta) { cuenta = modoCuenta; rev = "Sí"; avisos.push(`«${seg}»: no has dicho la cuenta; he puesto ${cuenta}.`); }
+            let concepto = st.concepto ? cap(st.concepto.o) : limpioSinCat();
+            let cat = st.categoria ? (matchCat(st.categoria.n) || {}).cat : (cmen && cmen.l.grupo !== "Ingreso" ? cmen.l.cat : null);
+            if (st.categoria && !cat) { avisos.push(`No reconozco la categoría «${st.categoria.o}»; elígela en la ficha.`); rev = "Sí"; }
+            if (!cat) { const bt = idx.best(tokens(concepto), (r) => r.tipo === tp, 1)[0]; if (bt && bt.score >= 0.45) cat = bt.r.cat; else if (tp === "Ingreso") cat = "Otros ingresos"; else { cat = "Sin categorizar"; rev = "Sí"; } }
+            let mesCobee = "";
+            if (cuenta === "Cobee") { const mv = st["mes cobee"] ? mesExplicito(st["mes cobee"].n, hoy) : mesExplicito(nd.replace(/\b(concepto|categoria|tipo)\b.*/, ""), hoy); mesCobee = mv ? `${mv.y || fd.fecha.slice(0, 4)}-${pad(mv.m + 1)}` : fd.fecha.slice(0, 7); }
+            const imp = tp === "Gasto" ? -mag : (neg ? -mag : mag);
+            mk({ fecha: fd.fecha, mesCobee, cuenta, tipo: tp, cat, concepto, importe: imp, revisar: rev });
+            continue;
+          }
+        }
+      }
       /* --- ingreso en negativo (dietas / otros ingresos que se restan) --- */
       {
         const catIng = ctx.listas.filter((l) => l.grupo === "Ingreso" && l.cat !== "Ingreso Cobee").find((l) => n.includes(norm(l.cat)));
@@ -226,10 +292,10 @@
           let c0 = limpio().replace(/(?<![a-záéíóúñ])(como|que|los|las|ingresos?|minor\w*|rest\w*|menos|negativ\w*|reduc\w*|descont\w*|disminu\w*|a|de|por|y)(?![a-záéíóúñ])/gi, " ").replace(/\s+/g, " ").trim();
           const concepto = cap(c0) || "Resta de ingresos", cn = dietas ? `Dieta pendiente: ${concepto}` : concepto;
           if (cobee) {
-            const me = mesExplicito(n, hoy); let rev = "Sí";
+            const me = mesExplicito(nd, hoy); let rev = "";
             const mesCobee = me ? `${me.y || fd.fecha.slice(0, 4)}-${pad(me.m + 1)}` : fd.fecha.slice(0, 7);
-            mk({ fecha: fd.fecha, mesCobee, cuenta: "Cobee", tipo: "Ingreso", cat: catIng.cat, concepto, importe: -importe, revisar: rev, _nota: "Ingreso Cobee que resta de «" + catIng.cat + "»" });
-            avisos.push(`Cobee ${fmtEur(importe)}: una sola fila (Cobee, Ingreso, «${catIng.cat}», negativo). Cuenta como Ingreso Cobee, resta de «${catIng.cat}» y no es gasto. Mes Cobee ${mesCobee}: compruébalo.`);
+            mk({ fecha: fd.fecha, mesCobee, cuenta: "Cobee", tipo: "Ingreso", cat: catIng.cat, concepto, importe: -importe, revisar: rev, _nota: "" });
+            avisos.push(`Cobee ${fmtEur(importe)}: una sola fila (Cobee, Ingreso, «${catIng.cat}», negativo). Cuenta como Ingreso Cobee, resta de «${catIng.cat}» y no es gasto. Mes Cobee: ${mesCobee}.`);
           } else {
             const cuenta = (cu[0] || {}).cuenta || modoCuenta;
             mk({ fecha: fd.fecha, cuenta, tipo: "Ingreso", cat: catIng.cat, concepto: cn, importe: -importe, revisar: cu[0] ? "" : "Sí", _nota: "ingreso en negativo" });
@@ -252,7 +318,7 @@
         const tmpl = datos.slice().reverse().find((r) => r.tipo === "Traspaso" && r.cuenta === cuentaInv && r.importe > 0);
         if (!origen && tmpl) { const par = datos.find((r) => r.grupo === tmpl.grupo && r.id !== tmpl.id); if (par) origen = par.cuenta; }
         if (!origen) { origen = modoCuenta; revisar = "Sí"; nota = "origen del dinero supuesto"; }
-        const me = mesExplicito(n, hoy);
+        const me = mesExplicito(nd, hoy);
         let concepto = null;
         if (tmpl) { // plantilla: último traspaso a esa cuenta con ese nombre de inversión
           const nm = tokens(inv.meta.nombre)[0];
@@ -278,15 +344,16 @@
         if (cu[1] && cu[1].forced) { o = cu[0].cuenta; d = cu[1].cuenta; }
         for (const c of cu) {
           const pre = n.slice(Math.max(0, c.start - 10), c.start);
-          if (!o && !(cu[1] && cu[1].forced) && /\b(desde|de)\s+(mi\s+)?(cuenta\s+)?(de\s+)?$/.test(pre)) o = c.cuenta;
-          else if (!d && !(cu[1] && cu[1].forced) && /\b(a|hacia|en|para)\s+(mi\s+)?(cuenta\s+)?(de\s+)?$/.test(pre)) d = c.cuenta;
+          if (!o && !(cu[1] && cu[1].forced) && /\b(desde|de|origen)\s+(mi\s+)?(cuenta\s+)?(de\s+)?$/.test(pre)) o = c.cuenta;
+          else if (!d && !(cu[1] && cu[1].forced) && /\b(a|hacia|en|para|destino)\s+(mi\s+)?(cuenta\s+)?(de\s+)?$/.test(pre)) d = c.cuenta;
         }
         let rev = "";
         if (!o || !d || o === d) { o = cu[0].cuenta; d = cu[1].cuenta; rev = "Sí"; avisos.push(`Traspaso «${seg}»: no tengo claro cuál es origen y cuál destino; he puesto ${o} → ${d}.`); }
         const q = tokens(nn.replace(/traspas\w*|transfer\w*/g, " ")); let concepto = null;
         const bt = idx.best(q.concat(tokens(o + " " + d)), (r) => r.tipo === "Traspaso", 1)[0];
-        if (bt && bt.score >= 0.6) { const me = mesExplicito(n, hoy); concepto = shiftConcepto(bt.r.concepto, bt.r.fecha, fd.fecha, me ? (me.y || Number(fd.fecha.slice(0, 4))) * 12 + me.m : null); }
+        if (bt && bt.score >= 0.6) { const me = mesExplicito(nd, hoy); concepto = shiftConcepto(bt.r.concepto, bt.r.fecha, fd.fecha, me ? (me.y || Number(fd.fecha.slice(0, 4))) * 12 + me.m : null); }
         if (!concepto) concepto = `Traspaso ${o} a ${d}`;
+        if (st && st.concepto) concepto = cap(st.concepto.o);
         const gk = "t" + (++tcount);
         const tipoC = (nm) => (cuentas.find((c) => c.cuenta === nm) || {}).tipo;
         const invDe = (nm) => { if (tipoC(nm) !== "Inversión") return undefined; const l = metas.filter((m) => m.cuenta === nm && m.estado !== "Cerrada"); return l.length === 1 ? l[0].nombre : ""; };
@@ -305,7 +372,7 @@
         let cat = cand ? cand.r.cat : "", vinc = cand ? cand.r.id : null;
         if (!cand) { rev = "Sí"; avisos.push(`Reembolso «${seg}»: no encuentro el gasto que reduce; indica el nº de movimiento en «Vinculado a».`); }
         const bt = idx.best(q, (r) => r.tipo === "Reembolso", 1)[0]; let concepto = null;
-        if (bt && bt.score >= 0.55) { const me = mesExplicito(n, hoy); concepto = shiftConcepto(bt.r.concepto, bt.r.fecha, fd.fecha, me ? (me.y || Number(fd.fecha.slice(0, 4))) * 12 + me.m : null); if (!cand) cat = bt.r.cat; }
+        if (bt && bt.score >= 0.55) { const me = mesExplicito(nd, hoy); concepto = shiftConcepto(bt.r.concepto, bt.r.fecha, fd.fecha, me ? (me.y || Number(fd.fecha.slice(0, 4))) * 12 + me.m : null); if (!cand) cat = bt.r.cat; }
         if (!concepto) concepto = "Reembolso " + (limpio() || (cand ? cand.r.concepto : ""));
         if (!cat) { cat = "Sin categorizar"; rev = "Sí"; }
         mk({ fecha: fd.fecha, cuenta, tipo: "Reembolso", cat, concepto: concepto.trim(), importe, vinc, revisar: rev, _nota: cand ? `reduce #${cand.r.id} ${cand.r.concepto}` : "" });
@@ -319,25 +386,26 @@
         let rev = cu[0] || (bt && bt.score >= 0.5) ? "" : "Sí";
         let cat = bt && bt.score >= 0.45 ? bt.r.cat : (dietas ? "Otros ingresos" : "Otros ingresos"); if (!(bt && bt.score >= 0.45)) rev = "Sí";
         let concepto;
-        if (bt && bt.score >= 0.45) { const me = mesExplicito(n, hoy); concepto = shiftConcepto(bt.r.concepto, bt.r.fecha, fd.fecha, me ? (me.y || Number(fd.fecha.slice(0, 4))) * 12 + me.m : null); if (bt.cos < 0.8 && !MESRX.test(bt.r.concepto)) concepto = limpio() || bt.r.concepto; }
+        if (bt && bt.score >= 0.45) { const me = mesExplicito(nd, hoy); concepto = shiftConcepto(bt.r.concepto, bt.r.fecha, fd.fecha, me ? (me.y || Number(fd.fecha.slice(0, 4))) * 12 + me.m : null); if (bt.cos < 0.8 && !MESRX.test(bt.r.concepto)) concepto = limpio() || bt.r.concepto; }
         else concepto = limpio() || "Ingreso";
         mk({ fecha: fd.fecha, cuenta, tipo: "Ingreso", cat, concepto, importe, revisar: rev });
         continue;
       }
       /* --- gasto (por defecto) --- */
       {
-        const q = tokens(limpio().length > 1 ? limpio() : nn); const bt = idx.best(q, (r) => r.tipo === "Gasto", 3);
+        const lp = limpioSinCat(), q = tokens(lp.length > 1 ? lp : nn); const bt = idx.best(q, (r) => r.tipo === "Gasto", 3);
         const top = bt[0], ok = top && top.score >= 0.45;
         if (ok) { const v = {}; bt.filter((x) => x.score >= 0.45).forEach((x) => { v[x.r.cat] = (v[x.r.cat] || 0) + x.score; }); const bc = Object.entries(v).sort((a, b) => b[1] - a[1])[0][0]; top.cat = bc; }
         let cuenta = cobee ? "Cobee" : (cu[0] || {}).cuenta, rev = "";
         if (!cuenta) { if (top && top.score >= 0.6) cuenta = top.r.cuenta; else { cuenta = modoCuenta; rev = "Sí"; avisos.push(`«${seg}»: no has dicho la cuenta; he puesto ${cuenta}.`); } }
-        let cat = ok ? top.cat : "Sin categorizar"; if (!ok) { rev = "Sí"; avisos.push(`«${seg}»: no encuentro nada parecido en tu histórico; revisa la categoría.`); }
-        if (ok && !cats.has(cat)) { rev = "Sí"; }
+        const catM = cmen && cmen.l.grupo !== "Ingreso" ? cmen.l.cat : null;
+        let cat = catM || (ok ? top.cat : "Sin categorizar"); if (!ok && !catM) { rev = "Sí"; avisos.push(`«${seg}»: no encuentro nada parecido en tu histórico; revisa la categoría.`); }
+        if (!cats.has(cat) && cat !== "Sin categorizar") { rev = "Sí"; }
         let concepto;
-        if (ok && (top.cos >= 0.8 || MESRX.test(top.r.concepto))) { const me = mesExplicito(n, hoy); concepto = shiftConcepto(top.r.concepto, top.r.fecha, fd.fecha, me ? (me.y || Number(fd.fecha.slice(0, 4))) * 12 + me.m : null); }
-        else concepto = limpio() || (ok ? top.r.concepto : "Gasto");
+        if (ok && (top.cos >= 0.8 || MESRX.test(top.r.concepto))) { const me = mesExplicito(nd, hoy); concepto = shiftConcepto(top.r.concepto, top.r.fecha, fd.fecha, me ? (me.y || Number(fd.fecha.slice(0, 4))) * 12 + me.m : null); }
+        else concepto = lp || (ok ? top.r.concepto : "Gasto");
         let mesCobee = "";
-        if (cuenta === "Cobee") { const me = mesExplicito(n, hoy); mesCobee = me ? `${me.y || fd.fecha.slice(0, 4)}-${pad(me.m + 1)}` : fd.fecha.slice(0, 7); if (!me) { rev = "Sí"; avisos.push(`Cobee «${concepto}»: he puesto Mes Cobee ${mesCobee} (el mes de la fecha); cámbialo si es otro.`); } }
+        if (cuenta === "Cobee") { const me = mesExplicito(nd, hoy); mesCobee = me ? `${me.y || fd.fecha.slice(0, 4)}-${pad(me.m + 1)}` : fd.fecha.slice(0, 7); }
         /* dietas pendientes de cobrar */
         if (dietas && !reemb) {
           const cn = `Dieta pendiente: ${concepto}`;

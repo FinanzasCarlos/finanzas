@@ -413,9 +413,12 @@
       ${f.grupoKey ? `<p class="muted">Traspaso: las dos filas comparten el mismo grupo (se asigna al guardar).</p>` : ""}${f._nota ? `<p class="muted">⚑ ${esc(f._nota)}</p>` : ""}</div>`;
   }
   function vAnadir() {
-    let h = card("Dicta o escribe el movimiento", `<textarea id="a_txt" rows="4" placeholder="Ej.: ayer pagué 45,30 euros en Mercadona con Imagin">${esc(A.texto)}</textarea>
-      <p class="muted">En el iPhone: pulsa el micrófono del teclado para dictar (gratis y sin salir del móvil). Puedes decir varios movimientos seguidos.</p>
-      <div class="btns"><button class="btn" data-act="aInterp">Interpretar</button><button class="btn sec" data-act="aManual">Fila manual</button></div>`);
+    let h = card("Dicta o escribe el movimiento", `<details class="guia" open><summary>Qué decir, en este orden</summary>
+      <ol><li><b>Fecha</b> — hoy, ayer, «15 de diciembre» (si no dices nada, hoy)</li><li><b>Cuenta</b> — Imagin, Trade Republic, Cobee, Revolut…</li><li><b>Tipo</b> — gasto, ingreso, reembolso o traspaso</li><li><b>Categoría</b> — la de tu lista (supermercado, restaurantes, luz…)</li><li><b>Concepto</b> — 2 a 4 palabras: «Mercadona», «cena con Ane»</li><li><b>Importe</b> — «45,30»; para restar di «menos 9,30»</li><li><b>Mes Cobee</b> — solo con Cobee: «mes Cobee diciembre» (si no, el de la fecha)</li></ol>
+      <p class="muted">Ejemplo: <i>«Fecha ayer, cuenta Imagin, tipo gasto, categoría supermercado, concepto Mercadona, importe 45,30».</i><br>Traspaso: <i>«Tipo traspaso, origen Imagin 1, destino Trade Republic, importe 500»</i>. Di la palabra clave antes de cada dato; no hace falta decirlos todos.</p></details>
+      <textarea id="a_txt" rows="4" placeholder="Fecha ayer, cuenta Imagin, tipo gasto, categoría supermercado, concepto Mercadona, importe 45,30">${esc(A.texto)}</textarea>
+      <p class="muted">En el iPhone usa el micrófono del teclado. También entiendo frases libres («ayer pagué 45,30 en Mercadona con Imagin») y varios movimientos seguidos.</p>
+      <div class="btns"><button class="btn" data-act="aInterp">Interpretar</button><button class="btn sec" data-act="aTpl">Plantilla</button><button class="btn sec" data-act="aManual">Fila manual</button></div>`);
     const r = A.res;
     if (r) {
       if (r.avisos.length) h += `<section class="card warn2"><h3>Avisos</h3><ul>${r.avisos.map((a) => `<li>${esc(a)}</li>`).join("")}</ul></section>`;
@@ -482,6 +485,7 @@
     else if (a === "mfMore") { S.mf.n = (S.mf.n || 40) + 40; render(); }
     else if (a === "edSign") { const el = $("#ed_importe"), n = num(el.value); if (n != null) el.value = String(-n).replace(".", ","); else if (el.value.trim() && !el.value.trim().startsWith("-")) el.value = "-" + el.value.trim(); }
     else if (a === "aSign") { const f = A.res.filas[Number(b.dataset.i)]; f.importe = -f.importe; render(); }
+    else if (a === "aTpl") { A.texto = "Fecha , cuenta , tipo , categoría , concepto , importe "; render(); const t = $("#a_txt"); if (t) { t.focus(); t.setSelectionRange(6, 6); } }
     else if (a === "aInterp") aInterp(); else if (a === "aManual") { A.texto = val("#a_txt"); A.res = A.res || { filas: [], avisos: [], invAport: [], invValor: [] }; A.res.filas.push({ fecha: today, mesCobee: "", cuenta: window.SEED.cuentas[1] ? window.SEED.cuentas[1].cuenta : "", tipo: "Gasto", cat: "", concepto: "", importe: 0, vinc: null, vincLocal: null, grupoKey: null, revisar: "", _nota: "" }); render(); }
     else if (a === "aDel") { A.res.filas.splice(Number(b.dataset.i), 1); A.res.filas.forEach((f) => { if (f.vincLocal != null) f.vincLocal = null; }); render(); }
     else if (a === "aClear") { A.res = null; render(); }

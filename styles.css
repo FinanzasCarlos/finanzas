@@ -62,3 +62,5 @@ input.in{width:92px;text-align:right}
 .amt{display:flex;gap:6px}.amt input{flex:1;min-width:0}.pm{border:1px solid var(--ln);background:var(--card);color:var(--tx);border-radius:10px;padding:0 12px;font-size:17px;font-weight:700}
 .fgrid label.chk{flex-direction:row;align-items:center;font-size:14px;color:var(--tx)}.fgrid label.chk input{width:auto}
 .tip{top:4px}
+
+.guia{margin:0 0 10px;font-size:13.5px}.guia summary{font-weight:600;color:var(--navy);cursor:pointer;margin-bottom:6px}.guia ol{margin:6px 0 6px;padding-left:20px}.guia li{margin:2px 0}
