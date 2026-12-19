@@ -64,3 +64,8 @@ input.in{width:92px;text-align:right}
 .tip{top:4px}
 
 .guia{margin:0 0 10px;font-size:13.5px}.guia summary{font-weight:600;color:var(--navy);cursor:pointer;margin-bottom:6px}.guia ol{margin:6px 0 6px;padding-left:20px}.guia li{margin:2px 0}
+
+ol.guia{margin:0 0 8px;padding-left:20px;font-size:13.5px}ol.guia li{margin:3px 0}
+.dictbar{position:fixed;left:0;right:0;bottom:calc(58px + env(safe-area-inset-bottom));z-index:9;background:var(--card);border-top:1px solid var(--ln);box-shadow:0 -4px 12px rgba(0,0,0,.08);padding:8px 12px}
+.dictbar textarea{max-width:736px;margin:0 auto;display:block}.dictbar .btns{max-width:736px;margin:6px auto 0;display:flex;flex-wrap:wrap;gap:6px}.dictbar .btn{padding:8px 12px;font-size:14px}.btn.ok{background:var(--pos)}
+body.anadir main{padding-bottom:calc(86px + 150px + env(safe-area-inset-bottom))}

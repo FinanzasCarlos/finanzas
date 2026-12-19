@@ -413,27 +413,28 @@
       ${f.grupoKey ? `<p class="muted">Traspaso: las dos filas comparten el mismo grupo (se asigna al guardar).</p>` : ""}${f._nota ? `<p class="muted">⚑ ${esc(f._nota)}</p>` : ""}</div>`;
   }
   function vAnadir() {
-    let h = card("Dicta o escribe el movimiento", `<details class="guia" open><summary>Qué decir, en este orden</summary>
-      <ol><li><b>Fecha</b> — hoy, ayer, «15 de diciembre» (si no dices nada, hoy)</li><li><b>Cuenta</b> — Imagin, Trade Republic, Cobee, Revolut…</li><li><b>Tipo</b> — gasto, ingreso, reembolso o traspaso</li><li><b>Categoría</b> — la de tu lista (supermercado, restaurantes, luz…)</li><li><b>Concepto</b> — 2 a 4 palabras: «Mercadona», «cena con Ane»</li><li><b>Importe</b> — «45,30»; para restar di «menos 9,30»</li><li><b>Mes Cobee</b> — solo con Cobee: «mes Cobee diciembre» (si no, el de la fecha)</li></ol>
-      <p class="muted">Ejemplo: <i>«Fecha ayer, cuenta Imagin, tipo gasto, categoría supermercado, concepto Mercadona, importe 45,30».</i><br>Traspaso: <i>«Tipo traspaso, origen Imagin 1, destino Trade Republic, importe 500»</i>. Di la palabra clave antes de cada dato; no hace falta decirlos todos.</p></details>
-      <textarea id="a_txt" rows="4" placeholder="Fecha ayer, cuenta Imagin, tipo gasto, categoría supermercado, concepto Mercadona, importe 45,30">${esc(A.texto)}</textarea>
-      <p class="muted">En el iPhone usa el micrófono del teclado. También entiendo frases libres («ayer pagué 45,30 en Mercadona con Imagin») y varios movimientos seguidos.</p>
-      <div class="btns"><button class="btn" data-act="aInterp">Interpretar</button><button class="btn sec" data-act="aTpl">Plantilla</button><button class="btn sec" data-act="aManual">Fila manual</button></div>`);
-    const r = A.res;
+    let h = card("Qué decir, en este orden", `<ol class="guia">
+      <li><b>Fecha</b> — hoy, ayer, «16 de diciembre de 2026» (si no dices nada, hoy)</li><li><b>Cuenta</b> — Imagin, Trade Republic, Cobee, Revolut…</li><li><b>Tipo</b> — gasto, ingreso, reembolso o traspaso</li><li><b>Categoría</b> — la de tu lista (supermercado, restaurantes, luz…)</li><li><b>Concepto</b> — 2 a 4 palabras: «Mercadona», «cena con Ane»</li><li><b>Importe</b> — «45,30»; para restar di «menos 9,30»</li><li><b>Mes Cobee</b> — solo con Cobee: «mes Cobee diciembre» (si no, el de la fecha)</li></ol>
+      <p class="muted">Ejemplo: <i>«Fecha ayer, cuenta Imagin, tipo gasto, categoría supermercado, concepto Mercadona, importe 45,30».</i></p>
+      <p class="muted">Traspaso o aportación: <i>«Fecha 16 de diciembre de 2026, tipo traspaso, origen Trade Republic, destino Trade Republic Inversiones, importe 100, concepto inversión S&amp;P 500»</i>.</p>
+      <p class="muted">Di la palabra clave antes de cada dato; no hace falta decirlos todos. También entiendo frases libres y varios movimientos seguidos. El cuadro para dictar está fijo abajo, para que puedas leer esto mientras dictas.</p>`);
+    const r = A.res; let nf = 0, nv = 0;
     if (r) {
+      h += '<div id="resultados"></div>';
       if (r.avisos.length) h += `<section class="card warn2"><h3>Avisos</h3><ul>${r.avisos.map((a) => `<li>${esc(a)}</li>`).join("")}</ul></section>`;
-      const apD = derivaAport(r.filas);
+      const apD = derivaAport(r.filas); nf = r.filas.length; nv = apD.length + r.invValor.length;
       if (apD.length || r.invValor.length) h += `<section class="card"><h3>Inversiones</h3><ul>${apD.map((a) => `<li>Aportación ${esc(a.inv)} ${lblYm(a.mes)}: <b>${eur(a.importe)}</b></li>`).join("")}${r.invValor.map((a) => `<li>Valor ${esc(a.inv)} ${lblYm(a.mes)}: <b>${eur(a.valor)}</b></li>`).join("")}</ul><p class="muted">Se guardan en «Inv datos» además de en Datos. El valor de fin de mes lo dictas tú.</p></section>`;
       h += r.filas.map(fichaRow).join("");
-      if (r.filas.length || r.invValor.length) h += `<div class="btns sticky"><button class="btn" data-act="aSave">Guardar ${r.filas.length ? r.filas.length + " fila" + (r.filas.length > 1 ? "s" : "") : ""}${apD.length + r.invValor.length ? " + inversiones" : ""}</button><button class="btn sec" data-act="aClear">Descartar</button></div>`;
     }
     h += card("Grabar audio", `<p class="muted">La grabación con transcripción automática se añadirá en el siguiente paso (necesita la cuenta gratuita de Groq). Mientras tanto, el micrófono del teclado hace lo mismo.</p>`);
+    h += `<div class="dictbar"><textarea id="a_txt" rows="2" placeholder="Dicta o escribe: fecha ayer, cuenta Imagin, tipo gasto, categoría supermercado, concepto Mercadona, importe 45,30">${esc(A.texto)}</textarea>
+      <div class="btns"><button class="btn" data-act="aInterp">Interpretar</button><button class="btn sec" data-act="aTpl">Plantilla</button><button class="btn sec" data-act="aManual">+ Fila</button>${r && (nf || nv) ? `<button class="btn ok" data-act="aSave">Guardar ${nf ? nf + " fila" + (nf > 1 ? "s" : "") : ""}${nv ? (nf ? " + " : "") + "inversión" : ""}</button><button class="btn sec" data-act="aClear">Descartar</button>` : ""}</div></div>`;
     return h;
   }
   function aInterp() {
     A.texto = val("#a_txt");
     const rs = window.FinParser.interpretar(A.texto, { hoy: today, datos: window.SEED.datos, cuentas: window.SEED.cuentas, listas: window.SEED.listas, invMeta: window.SEED.invMeta });
-    A.res = rs; render();
+    A.res = rs; render(); setTimeout(() => { const el = $("#resultados"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
   }
   async function aSave() {
     const r = A.res, S0 = window.SEED; if (!r) return;
@@ -456,6 +457,7 @@
     $("#view").innerHTML = `<h1>${t[1] === "Gastos" ? "Ingresos y gastos" : t[1] === "Inv" ? "Inversiones" : t[1]}</h1>` + t[3]();
     $("#tabs").innerHTML = TABS.map((x) => `<button data-tab="${x[0]}" class="${x[0] === S.tab ? "on" : ""}"><span>${x[2]}</span>${x[1]}</button>`).join("");
     jobs.forEach((j) => { try { j(); } catch (e) { console.error(e); } });
+    document.body.classList.toggle("anadir", S.tab === "anadir");
     window.scrollTo(0, sc); save();
   }
   document.addEventListener("click", (e) => {

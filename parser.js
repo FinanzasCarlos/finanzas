@@ -57,8 +57,8 @@
     if ((m = n.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/))) {
       const y = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : Number(hoy.slice(0, 4));
       fecha = `${y}-${pad(m[2])}-${pad(m[1])}`; span = [m.index, m.index + m[0].length];
-    } else if ((m = n.match(new RegExp("\\b(\\d{1,2}) de (" + MES.join("|") + ")(?: de (\\d{4}))?")))) {
-      fecha = `${m[3] || hoy.slice(0, 4)}-${pad(MES.indexOf(m[2]) + 1)}-${pad(m[1])}`; span = [m.index, m.index + m[0].length];
+    } else if ((m = n.match(new RegExp("\\b(\\d{1,2})\\s+(?:de\\s+)?(" + MES.join("|") + ")(?:\\s+(?:de\\s+|del\\s+)?(\\d{4}|\\d\\.\\d{3})(?!\\s*(?:euros?|eur\\b|\\u20ac)))?")))) {
+      fecha = `${m[3] ? m[3].replace(".", "") : hoy.slice(0, 4)}-${pad(MES.indexOf(m[2]) + 1)}-${pad(m[1])}`; span = [m.index, m.index + m[0].length];
     } else if ((m = n.match(/\bantes de ayer\b|\banteayer\b/))) { fecha = addDays(hoy, -2); span = [m.index, m.index + m[0].length]; }
     else if ((m = n.match(/\bayer\b/))) { fecha = addDays(hoy, -1); span = [m.index, m.index + m[0].length]; }
     else if ((m = n.match(/\bhoy\b/))) { fecha = hoy; span = [m.index, m.index + m[0].length]; }
@@ -196,11 +196,19 @@
       while ((m = re.exec(n0))) marks.push({ k: m[1], s: m.index, e: m.index + m[0].length });
       if (!marks.some((x) => x.k === "concepto" || x.k === "categoria" || x.k === "tipo")) return null;
       const out = {}, cl = (t) => t.replace(/[\s,.;:]+$/, "").replace(/\s+y$/i, "").trim();
-      marks.forEach((x, i) => { const end = i + 1 < marks.length ? marks[i + 1].s : seg0.length; out[x.k] = { n: cl(n0.slice(x.e, end)), o: cl(seg0.slice(x.e, end)) }; });
+      marks.forEach((x, i) => { const end = i + 1 < marks.length ? marks[i + 1].s : seg0.length; out[x.k] = { n: cl(n0.slice(x.e, end)), o: cl(seg0.slice(x.e, end)), s: x.e, e: end }; });
       return out;
     }
 
-    const segs = String(texto || "").split(/(?<=[.!?;])\s+|\n+|\s+(?:y luego|y despues|y después|ademas|además|tambien|también)\s+/i).map((s) => s.trim()).filter((s) => /\d/.test(s));
+    const pieces = String(texto || "").split(/(?<=[.!?;])\s+|\n+|\s+(?:y luego|y despues|y después|ademas|además|tambien|también)\s+/i).map((x) => x.trim()).filter(Boolean);
+    const segs = []; let cur = "";
+    pieces.forEach((p, i) => {
+      cur = cur ? cur + " " + p : p;
+      const nc = norm(cur), d0 = parseFecha(nc, hoy), rest = d0.span ? nc.slice(0, d0.span[0]) + " " + nc.slice(d0.span[1]) : nc;
+      const nextKey = i + 1 < pieces.length && /^(importe|concepto|categoria|tipo|cuenta|origen|destino|mes cobee)\b/.test(norm(pieces[i + 1]));
+      if (/\d/.test(rest) && !nextKey) { segs.push(cur); cur = ""; }
+    });
+    if (cur.trim()) { if (segs.length) segs[segs.length - 1] += " " + cur; }
     if (!segs.length) avisos.push("No he encontrado ningún importe en el texto. Escribe, por ejemplo: «ayer pagué 45,30 euros en Mercadona con Imagin».");
 
     function mk(o) {
@@ -213,6 +221,8 @@
       const n = norm(seg), removed = [];
       const fd = parseFecha(n, hoy); if (fd.span) removed.push(fd.span);
       const nd = fd.span ? n.slice(0, fd.span[0]) + " ".repeat(fd.span[1] - fd.span[0]) + n.slice(fd.span[1]) : n;
+      const st = parseCampos(seg, nd);
+      if (st) ['concepto', 'categoria', 'fecha', 'mes cobee'].forEach((k) => { if (st[k]) removed.push([st[k].s, st[k].e]); });
       const cuAll = findCuentas(n, cuentas), seenC = new Set(), cu = cuAll.filter((c) => !seenC.has(c.cuenta) && seenC.add(c.cuenta));
       const valVerb0 = /\b(valor|vale|valen|cierre|valoracion|tengo|esta en|saldo)\b/.test(n);
       let inv = findInv(n, metas, cu); if (inv && inv.meta.estado === "Cerrada" && !valVerb0) inv = null;
@@ -221,7 +231,7 @@
       let nn = n.split("").map((ch, i) => (removed.some(([a, b]) => i >= a && i < b) || cuAll.some((c) => i >= c.start && i < c.end) ? " " : ch)).join("");
       const imps = parseImportes(nn).filter((x) => x.v > 0);
       if (!imps.length) { avisos.push(`«${seg}»: no veo el importe.`); continue; }
-      const main = imps.find((x) => x.euro) || imps[0];
+      const ik = nn.search(/\bimporte\b/), main = (ik >= 0 && imps.find((x) => x.start >= ik)) || imps.find((x) => x.euro) || imps[0];
       const importe = main.v; removed.push([main.start, main.end]);
 
       const reemb = /\b(me|nos)\s+(lo\s+|la\s+)?(devuelv|reembols|ha devuelto|han devuelto|devolvi|pag[ao]n? (?:su|la) parte)|\breembols|\bdevoluc|\bme (ha|han) devuelto|\bdevolvi/.test(n);
@@ -257,12 +267,12 @@
       const limpioSinCat = () => { const c = cmen && cmen.l.grupo !== "Ingreso" ? limpio([[cmen.start, cmen.end]]) : ""; return c || limpio(); };
 
       /* --- dictado estructurado: «cuenta Cobee, tipo ingreso, categoría otros ingresos, concepto comida BBVA, importe menos 9,30» --- */
-      const st = parseCampos(seg, nd);
       {
         if (st) {
           const tm = { ingreso: "Ingreso", gasto: "Gasto", reembolso: "Reembolso", agrupado: "Agrupado", ajuste: "Ajuste" };
-          const tipo = st.tipo ? tm[st.tipo.n.split(/\s+/)[0]] : null;
-          if (st.tipo && /^traspas/.test(st.tipo.n)) { /* los traspasos siguen el camino normal */ }
+          const antes = st.concepto ? nd.slice(0, st.concepto.s) : nd, mt = !st.tipo ? antes.match(/\b(traspaso|gasto|ingreso|reembolso)\b/) : null;
+          const tword = st.tipo ? st.tipo.n.split(/\s+/)[0] : (mt ? mt[1] : null), tipo = tword ? tm[tword] : null;
+          if (/^traspas/.test(tword || "") || (!tword && /\b(origen|destino)\b/.test(nd))) { /* los traspasos siguen el camino normal */ }
           else {
             let rev = "";
             const impTxt = st.importe ? st.importe.n : nd, ii = parseImportes(impTxt).filter((x) => x.v > 0)[0];
@@ -347,6 +357,8 @@
           if (!o && !(cu[1] && cu[1].forced) && /\b(desde|de|origen)\s+(mi\s+)?(cuenta\s+)?(de\s+)?$/.test(pre)) o = c.cuenta;
           else if (!d && !(cu[1] && cu[1].forced) && /\b(a|hacia|en|para|destino)\s+(mi\s+)?(cuenta\s+)?(de\s+)?$/.test(pre)) d = c.cuenta;
         }
+        if (d && !o) { const x = cu.find((c) => c.cuenta !== d); if (x) o = x.cuenta; }
+        if (o && !d) { const x = cu.find((c) => c.cuenta !== o); if (x) d = x.cuenta; }
         let rev = "";
         if (!o || !d || o === d) { o = cu[0].cuenta; d = cu[1].cuenta; rev = "Sí"; avisos.push(`Traspaso «${seg}»: no tengo claro cuál es origen y cuál destino; he puesto ${o} → ${d}.`); }
         const q = tokens(nn.replace(/traspas\w*|transfer\w*/g, " ")); let concepto = null;
