@@ -380,6 +380,12 @@
     const h0 = window.SEED.hipoteca;
     let h = card("Vivienda", `<div class="fgrid"><label>Precio de compra<input type="text" inputmode="decimal" id="hp_precio" value="${String(h0.precio).replace(".", ",")}"></label><label>Valor de mercado actual<input type="text" inputmode="decimal" id="hp_valor" value="${String(h0.valorMercado).replace(".", ",")}"></label><label>Renta mensual<input type="text" inputmode="decimal" id="hp_renta" value="${String(h0.renta).replace(".", ",")}"></label><label>Gastos mensuales<input type="text" inputmode="decimal" id="hp_gm" value="${String(h0.gastosMes).replace(".", ",")}"></label></div><div class="btns"><button class="btn" data-act="saveHip">Guardar vivienda</button></div><p class="muted">El cuadro de cuotas de la hipoteca (capital ${eur0(h0.capital)}, ${h0.plazo} años) es fijo; si cambia el tipo de interés, dímelo y lo recalculo.</p>`);
     h += card("Copia de seguridad (Excel)", `<p>Tus datos están en la base de datos, pero puedes sacarlos cuando quieras en el formato de tu Excel (Datos: columnas A:M, separador «;»).</p><div class="btns"><button class="btn" data-act="csv">Datos (.csv)</button><button class="btn sec" data-act="csvinv">Inv datos (.csv)</button><button class="btn sec" data-act="json">Todo (.json)</button></div>`);
+    const L = window.FinLLM, hk = L && L.getKey();
+    h += card("IA gratuita (Groq)", `<p>Interpreta lo que dictas usando tu histórico (modelo Llama de Groq). Si falla o no hay clave, se usa el intérprete local.</p>
+      <div class="fgrid"><label>Clave API de Groq<input type="password" id="ia_key" autocomplete="off" placeholder="${hk ? "Guardada en este dispositivo (••••" + esc(hk.slice(-4)) + ")" : "gsk_…"}"></label>
+      <label>Usar IA<select id="ia_on"><option value="1" ${L && L.iaOn() ? "selected" : ""}>Sí</option><option value="0" ${L && !L.iaOn() ? "selected" : ""}>No</option></select></label></div>
+      <div class="btns"><button class="btn" data-act="iaSave">Guardar</button><button class="btn sec" data-act="iaTest">Probar</button>${hk ? '<button class="btn danger" data-act="iaDel">Borrar clave</button>' : ""}</div>
+      <p class="muted"><b>Privacidad:</b> la clave se guarda solo en este dispositivo (nunca en la base de datos). A Groq se envía la frase que dictas y ~15 movimientos parecidos de tu histórico (concepto, cuenta, categoría, fecha) sin importes; solo si hablas de un reembolso se añaden hasta 6 gastos candidatos con su importe. Groq indica que por defecto no conserva las peticiones, aunque puede guardar registros hasta 30 días; no está claro si las usa para entrenar (puedes desactivar el registro en Groq → Data Controls). Si no quieres que salgan estos datos, pon «Usar IA: No».</p>`);
     h += card("Sesión", `<div class="btns"><button class="btn danger" data-act="logout">Cerrar sesión</button></div>`);
     return h;
   }
@@ -426,14 +432,22 @@
       if (apD.length || r.invValor.length) h += `<section class="card"><h3>Inversiones</h3><ul>${apD.map((a) => `<li>Aportación ${esc(a.inv)} ${lblYm(a.mes)}: <b>${eur(a.importe)}</b></li>`).join("")}${r.invValor.map((a) => `<li>Valor ${esc(a.inv)} ${lblYm(a.mes)}: <b>${eur(a.valor)}</b></li>`).join("")}</ul><p class="muted">Se guardan en «Inv datos» además de en Datos. El valor de fin de mes lo dictas tú.</p></section>`;
       h += r.filas.map(fichaRow).join("");
     }
-    h += card("Grabar audio", `<p class="muted">La grabación con transcripción automática se añadirá en el siguiente paso (necesita la cuenta gratuita de Groq). Mientras tanto, el micrófono del teclado hace lo mismo.</p>`);
+    h += card("Grabar audio", `<p class="muted">Usa el micrófono del teclado del iPhone para dictar. ${window.FinLLM && window.FinLLM.getKey() && window.FinLLM.iaOn() ? "La IA (✦) interpreta la frase con tu histórico." : "Puedes activar la IA gratuita en Inputs → Otros."}</p>`);
     h += `<div class="dictbar"><textarea id="a_txt" rows="2" placeholder="Dicta o escribe: fecha ayer, cuenta Imagin, tipo gasto, categoría supermercado, concepto Mercadona, importe 45,30">${esc(A.texto)}</textarea>
-      <div class="btns"><button class="btn" data-act="aInterp">Interpretar</button><button class="btn sec" data-act="aTpl">Plantilla</button><button class="btn sec" data-act="aManual">+ Fila</button>${r && (nf || nv) ? `<button class="btn ok" data-act="aSave">Guardar ${nf ? nf + " fila" + (nf > 1 ? "s" : "") : ""}${nv ? (nf ? " + " : "") + "inversión" : ""}</button><button class="btn sec" data-act="aClear">Descartar</button>` : ""}</div></div>`;
+      <div class="btns"><button class="btn" data-act="aInterp">Interpretar${iaLbl()}</button><button class="btn sec" data-act="aTpl">Plantilla</button><button class="btn sec" data-act="aManual">+ Fila</button>${r && (nf || nv) ? `<button class="btn ok" data-act="aSave">Guardar ${nf ? nf + " fila" + (nf > 1 ? "s" : "") : ""}${nv ? (nf ? " + " : "") + "inversión" : ""}</button><button class="btn sec" data-act="aClear">Descartar</button>` : ""}</div></div>`;
     return h;
   }
-  function aInterp() {
+  function iaLbl() { const L = window.FinLLM; return L && L.getKey() && L.iaOn() ? " ✦ IA" : ""; }
+  async function aInterp() {
     A.texto = val("#a_txt");
-    const rs = window.FinParser.interpretar(A.texto, { hoy: today, datos: window.SEED.datos, cuentas: window.SEED.cuentas, listas: window.SEED.listas, invMeta: window.SEED.invMeta });
+    const ctx = { hoy: today, datos: window.SEED.datos, cuentas: window.SEED.cuentas, listas: window.SEED.listas, invMeta: window.SEED.invMeta };
+    let rs = null; const L = window.FinLLM;
+    if (L && L.getKey() && L.iaOn() && A.texto.trim()) {
+      const btn = $('[data-act="aInterp"]'); if (btn) { btn.disabled = true; btn.textContent = "Interpretando…"; }
+      try { rs = await L.interpretar(A.texto, ctx); }
+      catch (e) { console.error(e); toast("IA no disponible (" + (e.message || e) + "). Uso el intérprete local.", true); rs = null; }
+    }
+    if (!rs) rs = window.FinParser.interpretar(A.texto, ctx);
     A.res = rs; render(); setTimeout(() => { const el = $("#resultados"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
   }
   async function aSave() {
@@ -481,6 +495,9 @@
     else if (a === "savePres") guard(savePres, "Presupuestos guardados"); else if (a === "addCat") guard(addCat, "Categoría añadida");
     else if (a === "saveIv") guard(saveIv, "Mes guardado"); else if (a === "saveMeta") guard(saveMeta, "Guardado"); else if (a === "addInv") guard(addInv, "Inversión añadida");
     else if (a === "saveHip") guard(saveHip, "Guardado");
+    else if (a === "iaSave") guard(async () => { const k = val("#ia_key"); if (k) window.FinLLM.setKey(k); window.FinLLM.setIaOn(val("#ia_on") !== "0"); render(); }, "Guardado");
+    else if (a === "iaDel") { window.FinLLM.setKey(""); render(); toast("Clave borrada"); }
+    else if (a === "iaTest") guard(async () => { const k = val("#ia_key"); if (k) window.FinLLM.setKey(k); await window.FinLLM.probar(); }, "Groq responde correctamente ✓");
     else if (a === "saldoHoy") { S.saldoHoy = true; render(); }
     else if (a === "mfGo") { document.activeElement && document.activeElement.blur(); render(); }
     else if (a === "mfClear") { S.mf = { q: "", desde: "", hasta: "", cuenta: "", tipo: "", cat: "", rev: false, min: "", max: "", n: 40 }; render(); }

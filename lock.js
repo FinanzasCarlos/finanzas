@@ -7,7 +7,7 @@
 
   async function start(seed) {
     window.SEED = seed; $("#lock").style.display = "none";
-    for (const f of ["engine.js", "charts.js", "parser.js", "app.js"]) await load(f);
+    for (const f of ["engine.js", "charts.js", "parser.js", "llm.js", "app.js"]) await load(f);
   }
   async function cargar() {
     show("sLoad"); $("#loadMsg").textContent = "Cargando tus datos…";
