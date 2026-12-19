@@ -31,7 +31,7 @@
   const toDb = (d) => ({ id: d.id, fecha: d.fecha, mes_cobee: d.mesCobee || "", cuenta: d.cuenta, tipo: d.tipo, categoria: d.cat || "", concepto: d.concepto || "", importe: d.importe,
     vinculado: d.vinc == null ? null : d.vinc, grupo: d.grupo == null ? null : d.grupo, revisar: d.revisar || "", fila_original: d.filaOrig == null ? null : d.filaOrig, cat_anterior: d.catAnt || "" });
 
-  const KV = ["cuentas", "listas", "fianza", "invMeta", "invAport", "invValor", "hipoteca"];
+  const KV = ["cuentas", "listas", "fianza", "invMeta", "invAport", "invValor", "hipoteca", "pendientes"];
   async function loadAll() {
     const datos = []; const PAGE = 1000;
     for (let off = 0; ; off += PAGE) {

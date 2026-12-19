@@ -127,9 +127,27 @@
     return h;
   }
 
+  function vCobee() {
+    const ds = window.SEED.datos, ms = new Set(); ds.forEach((d) => { if (d.cuenta === "Cobee" && d.mesCobee) ms.add(d.mesCobee); });
+    const all = Array.from(ms).sort().reverse(), anios = Array.from(new Set(all.map((m) => m.slice(0, 4)))), sel = S.cobeeY || "12m";
+    const lista = sel === "12m" ? all.slice(0, 12) : sel === "todo" ? all : all.filter((m) => m.startsWith(sel));
+    const dm = (f) => f.slice(8, 10) + "/" + f.slice(5, 7);
+    let tb = 0, tn = 0; const rows = lista.map((m) => {
+      const c = ds.filter((d) => d.cuenta === "Cobee" && d.mesCobee === m), fs = c.map((d) => d.fecha).sort();
+      const bruto = -c.reduce((a, d) => a + d.importe, 0);
+      const neto = -ds.filter((d) => d.mesCobee === m && d.tipo !== "Ingreso" && d.tipo !== "Traspaso" && d.tipo !== "Agrupado").reduce((a, d) => a + d.importe, 0);
+      tb += bruto; tn += neto;
+      return tr([`<b>${lblYm(m)}</b><br><small class="muted">${fs.length ? dm(fs[0]) + " → " + dm(fs[fs.length - 1]) : ""}</small>`, eur(bruto), eur(bruto - neto), `<b>${eur(neto)}</b>`]);
+    });
+    rows.push(tr(["Total", eur(tb), eur(tb - tn), eur(tn)], "tot"));
+    const opts = [["12m", "Últimos 12 meses"], ["todo", "Todo"]].concat(anios.map((a) => [a, a]));
+    return `<div class="filters"><label>Ver <select data-k="cobeeY">${opts.map(([v, l]) => `<option value="${v}" ${String(sel) === v ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>` +
+      card("Tarjeta Cobee por mes de cierre", `<p class="muted" style="margin:0 0 6px">Para comparar con el extracto de la tarjeta. Cada mes agrupa por «Mes Cobee»; debajo, el tramo de fechas de los gastos.</p>` + tbl(["Mes", "Gastado (bruto)", "Bizums devueltos", "Gasto neto tuyo"], rows));
+  }
+
   function vGastos() {
     const sub = S.sub.gastos;
-    return seg("sub.gastos", [["periodo", "Periodo"], ["anual", "Resumen anual"], ["evol", "Evolutivos"]], sub) + (sub === "periodo" ? vPeriodo() : sub === "anual" ? vAnual() : vEvolutivos());
+    return seg("sub.gastos", [["periodo", "Periodo"], ["anual", "Resumen anual"], ["evol", "Evolutivos"], ["cobee", "Cobee"]], sub) + (sub === "periodo" ? vPeriodo() : sub === "anual" ? vAnual() : sub === "cobee" ? vCobee() : vEvolutivos());
   }
 
   /* ================= INVERSIONES ================= */
@@ -383,7 +401,7 @@
     const L = window.FinLLM, hk = L && L.getKey();
     h += card("IA gratuita (Groq)", `<p>Interpreta lo que dictas usando tu histórico (modelo Llama de Groq). Si falla o no hay clave, se usa el intérprete local.</p>
       <div class="fgrid"><label>Clave API de Groq<input type="password" id="ia_key" autocomplete="off" placeholder="${hk ? "Guardada en este dispositivo (••••" + esc(hk.slice(-4)) + ")" : "gsk_…"}"></label>
-      <label>Usar IA<select id="ia_on"><option value="1" ${L && L.iaOn() ? "selected" : ""}>Sí</option><option value="0" ${L && !L.iaOn() ? "selected" : ""}>No</option></select></label></div>
+      <label>Modelo (opcional)<input type="text" id="ia_model" value="${esc(L ? L.getModel() : "")}" placeholder="automático"></label><label>Usar IA<select id="ia_on"><option value="1" ${L && L.iaOn() ? "selected" : ""}>Sí</option><option value="0" ${L && !L.iaOn() ? "selected" : ""}>No</option></select></label></div>
       <div class="btns"><button class="btn" data-act="iaSave">Guardar</button><button class="btn sec" data-act="iaTest">Probar</button>${hk ? '<button class="btn danger" data-act="iaDel">Borrar clave</button>' : ""}</div>
       <p class="muted"><b>Privacidad:</b> la clave se guarda solo en este dispositivo (nunca en la base de datos). A Groq se envía la frase que dictas y ~15 movimientos parecidos de tu histórico (concepto, cuenta, categoría, fecha) sin importes; solo si hablas de un reembolso se añaden hasta 6 gastos candidatos con su importe. Groq indica que por defecto no conserva las peticiones, aunque puede guardar registros hasta 30 días; no está claro si las usa para entrenar (puedes desactivar el registro en Groq → Data Controls). Si no quieres que salgan estos datos, pon «Usar IA: No».</p>`);
     h += card("Sesión", `<div class="btns"><button class="btn danger" data-act="logout">Cerrar sesión</button></div>`);
@@ -395,10 +413,36 @@
     await Store().saveKV("hipoteca", hp); window.SEED.hipoteca = hp; await refreshAll();
   }
 
+  const PEND0 = [{ id: 1, dir: "cobro", quien: "Ale", concepto: "Vuelo (Interra)", importe: 80, estado: "Pendiente" }, { id: 2, dir: "cobro", quien: "Juan", concepto: "Poker", importe: 5, estado: "Pendiente" }, { id: 3, dir: "cobro", quien: "Corte Inglés", concepto: "", importe: 16, estado: "Pendiente" }, { id: 4, dir: "cobro", quien: "PwC", concepto: "Dietas Boadilla Octubre", importe: 181.38, estado: "Pendiente" }, { id: 5, dir: "cobro", quien: "Papá", concepto: "Medicamento", importe: 10.6, estado: "Pendiente" }, { id: 6, dir: "cobro", quien: "PwC", concepto: "Dietas Boadilla Noviembre", importe: 181.38, estado: "Pendiente" }];
+  const PE = { edit: null };
+  const getPend = () => (Array.isArray(window.SEED.pendientes) ? window.SEED.pendientes : PEND0);
+  async function setPend(l) { await Store().saveKV("pendientes", l); window.SEED.pendientes = l; }
+  function vPend() {
+    const l = getPend(), pend = (dir) => l.filter((x) => x.dir === dir && x.estado === "Pendiente").reduce((a, x) => a + x.importe, 0);
+    const me = pend("cobro"), debo = pend("pago"), ed = PE.edit != null ? l.find((x) => x.id === PE.edit) : null;
+    let h = `<div class="kpis">${kpi("Me deben", eur(me), "pos")}${kpi("Debo", eur(debo), "neg")}</div>`;
+    h += card(ed ? "Editar pendiente" : "Nuevo pendiente", `<div class="fgrid"><label>Tipo<select id="pe_dir"><option value="cobro" ${!ed || ed.dir === "cobro" ? "selected" : ""}>Me deben</option><option value="pago" ${ed && ed.dir === "pago" ? "selected" : ""}>Debo</option></select></label>
+      <label>Importe (€)<input type="text" inputmode="text" id="pe_imp" value="${ed ? String(ed.importe).replace(".", ",") : ""}" placeholder="0,00"></label>
+      <label>Quién<input type="text" id="pe_quien" value="${ed ? esc(ed.quien) : ""}" placeholder="Persona o empresa"></label>
+      <label>Concepto<input type="text" id="pe_conc" value="${ed ? esc(ed.concepto) : ""}" placeholder="Para qué es"></label></div>
+      <div class="btns"><button class="btn" data-act="peSave">${ed ? "Guardar cambios" : "Añadir"}</button>${ed ? '<button class="btn sec" data-act="peCancel">Cancelar</button>' : ""}</div>`);
+    const bloque = (dir, tit) => {
+      const it = l.filter((x) => x.dir === dir).sort((a, b) => (a.estado === "Pendiente" ? 0 : 1) - (b.estado === "Pendiente" ? 0 : 1) || b.id - a.id);
+      return card(tit, it.length ? it.map((x) => `<div class="pitem ${x.estado === "Pendiente" ? "" : "hecho"}"><div class="pt"><div><b>${esc(x.quien || "—")}</b><small class="sub">${esc(x.concepto || "(sin concepto)")} · ${x.estado === "Pendiente" ? "pendiente" : dir === "cobro" ? "cobrado" : "pagado"}</small></div><b>${eur(x.importe)}</b></div><div class="btns"><button class="btn sm" data-act="peDone" data-id="${x.id}">${x.estado === "Pendiente" ? (dir === "cobro" ? "Cobrado" : "Pagado") : "Reabrir"}</button><button class="btn sm sec" data-act="peEdit" data-id="${x.id}">Editar</button><button class="btn sm danger" data-act="peDel" data-id="${x.id}">Borrar</button></div></div>`).join("") : '<p class="muted">Nada registrado.</p>', ` <small class="muted">· pendiente ${eur(dir === "cobro" ? me : debo)}</small>`);
+    };
+    return h + bloque("cobro", "Me deben") + bloque("pago", "Debo");
+  }
+  async function peSave() {
+    const imp = num(val("#pe_imp")); if (imp == null || imp <= 0) throw new Error("Importe no válido");
+    const quien = val("#pe_quien").trim(); if (!quien) throw new Error("Falta quién");
+    const l = getPend().slice(), o = { dir: val("#pe_dir"), quien, concepto: val("#pe_conc").trim(), importe: Math.round(imp * 100) / 100 };
+    if (PE.edit != null) { const i = l.findIndex((x) => x.id === PE.edit); l[i] = Object.assign({}, l[i], o); } else l.push(Object.assign({ id: Math.max(0, ...l.map((x) => x.id)) + 1, estado: "Pendiente" }, o));
+    await setPend(l); PE.edit = null; render();
+  }
   function vInputs() {
     const sub = S.sub.inputs || "mov";
-    return seg("sub.inputs", [["mov", "Movimientos"], ["cuentas", "Cuentas"], ["pres", "Presupuestos"], ["inv", "Inversiones"], ["otros", "Otros"]], sub) +
-      (sub === "mov" ? vMovimientos() : sub === "cuentas" ? vCuentas() : sub === "pres" ? vPres() : sub === "inv" ? vInvInputs() : vOtros());
+    return seg("sub.inputs", [["mov", "Movimientos"], ["cuentas", "Cuentas"], ["pres", "Presupuestos"], ["inv", "Inversiones"], ["pend", "Pendientes"], ["otros", "Otros"]], sub) +
+      (sub === "mov" ? vMovimientos() : sub === "cuentas" ? vCuentas() : sub === "pres" ? vPres() : sub === "inv" ? vInvInputs() : sub === "pend" ? vPend() : vOtros());
   }
 
   /* ================= AÑADIR ================= */
@@ -434,7 +478,7 @@
     }
     h += card("Grabar audio", `<p class="muted">Usa el micrófono del teclado del iPhone para dictar. ${window.FinLLM && window.FinLLM.getKey() && window.FinLLM.iaOn() ? "La IA (✦) interpreta la frase con tu histórico." : "Puedes activar la IA gratuita en Inputs → Otros."}</p>`);
     h += `<div class="dictbar"><textarea id="a_txt" rows="2" placeholder="Dicta o escribe: fecha ayer, cuenta Imagin, tipo gasto, categoría supermercado, concepto Mercadona, importe 45,30">${esc(A.texto)}</textarea>
-      <div class="btns"><button class="btn" data-act="aInterp">Interpretar${iaLbl()}</button><button class="btn sec" data-act="aTpl">Plantilla</button><button class="btn sec" data-act="aManual">+ Fila</button>${r && (nf || nv) ? `<button class="btn ok" data-act="aSave">Guardar ${nf ? nf + " fila" + (nf > 1 ? "s" : "") : ""}${nv ? (nf ? " + " : "") + "inversión" : ""}</button><button class="btn sec" data-act="aClear">Descartar</button>` : ""}</div></div>`;
+      <div class="btns"><button class="btn" data-act="aInterp">Interpretar${iaLbl()}</button><button class="btn sec" data-act="aManual">+ Fila</button>${r && (nf || nv) ? `<button class="btn ok" data-act="aSave">Guardar ${nf ? nf + " fila" + (nf > 1 ? "s" : "") : ""}${nv ? (nf ? " + " : "") + "inversión" : ""}</button><button class="btn sec" data-act="aClear">Descartar</button>` : ""}</div></div>`;
     return h;
   }
   function iaLbl() { const L = window.FinLLM; return L && L.getKey() && L.iaOn() ? " ✦ IA" : ""; }
@@ -472,6 +516,7 @@
     $("#tabs").innerHTML = TABS.map((x) => `<button data-tab="${x[0]}" class="${x[0] === S.tab ? "on" : ""}"><span>${x[2]}</span>${x[1]}</button>`).join("");
     jobs.forEach((j) => { try { j(); } catch (e) { console.error(e); } });
     document.body.classList.toggle("anadir", S.tab === "anadir");
+    document.querySelectorAll(".seg button.on").forEach((x) => { try { x.parentNode.scrollLeft = Math.max(0, x.offsetLeft - 20); } catch (e) { /* */ } });
     window.scrollTo(0, sc); save();
   }
   document.addEventListener("click", (e) => {
@@ -494,10 +539,15 @@
     else if (a === "saveCuentas") guard(saveCuentas, "Cuentas guardadas"); else if (a === "saveFianza") guard(saveFianza, "Guardado"); else if (a === "addCuenta") guard(addCuenta, "Cuenta añadida");
     else if (a === "savePres") guard(savePres, "Presupuestos guardados"); else if (a === "addCat") guard(addCat, "Categoría añadida");
     else if (a === "saveIv") guard(saveIv, "Mes guardado"); else if (a === "saveMeta") guard(saveMeta, "Guardado"); else if (a === "addInv") guard(addInv, "Inversión añadida");
+    else if (a === "peSave") guard(peSave, "Guardado");
+    else if (a === "peCancel") { PE.edit = null; render(); }
+    else if (a === "peEdit") { PE.edit = Number(b.dataset.id); render(); window.scrollTo(0, 0); }
+    else if (a === "peDone") guard(async () => { const id = Number(b.dataset.id); await setPend(getPend().map((x) => (x.id === id ? Object.assign({}, x, { estado: x.estado === "Pendiente" ? "Hecho" : "Pendiente" }) : x))); render(); });
+    else if (a === "peDel") { if (confirm("¿Borrar este pendiente?")) guard(async () => { const id = Number(b.dataset.id); await setPend(getPend().filter((x) => x.id !== id)); render(); }); }
     else if (a === "saveHip") guard(saveHip, "Guardado");
-    else if (a === "iaSave") guard(async () => { const k = val("#ia_key"); if (k) window.FinLLM.setKey(k); window.FinLLM.setIaOn(val("#ia_on") !== "0"); render(); }, "Guardado");
+    else if (a === "iaSave") guard(async () => { const k = val("#ia_key"); if (k) window.FinLLM.setKey(k); window.FinLLM.setModel(val("#ia_model")); window.FinLLM.setIaOn(val("#ia_on") !== "0"); render(); }, "Guardado");
     else if (a === "iaDel") { window.FinLLM.setKey(""); render(); toast("Clave borrada"); }
-    else if (a === "iaTest") guard(async () => { const k = val("#ia_key"); if (k) window.FinLLM.setKey(k); await window.FinLLM.probar(); }, "Groq responde correctamente ✓");
+    else if (a === "iaTest") guard(async () => { const k = val("#ia_key"); if (k) window.FinLLM.setKey(k); window.FinLLM.setModel(val("#ia_model")); toast("Probando…"); const m = await window.FinLLM.probar(); toast("Groq responde ✓ (modelo " + m + ")"); });
     else if (a === "saldoHoy") { S.saldoHoy = true; render(); }
     else if (a === "mfGo") { document.activeElement && document.activeElement.blur(); render(); }
     else if (a === "mfClear") { S.mf = { q: "", desde: "", hasta: "", cuenta: "", tipo: "", cat: "", rev: false, min: "", max: "", n: 40 }; render(); }

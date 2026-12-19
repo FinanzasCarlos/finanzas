@@ -13,8 +13,8 @@ h3{font-size:15px;margin:0 0 10px;color:var(--navy)}
 .filters{display:flex;flex-wrap:wrap;gap:8px 12px;margin:0 0 12px}
 .filters label{display:flex;flex-direction:column;font-size:12px;color:var(--mu);gap:3px}
 select,input[type=month]{font:inherit;font-size:15px;color:var(--tx);background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:7px 9px;min-width:110px}
-.seg{display:flex;background:var(--ln);border-radius:10px;padding:2px;margin:0 0 12px}
-.seg button{flex:1;border:0;background:none;color:var(--tx);font:inherit;font-size:14px;padding:7px 4px;border-radius:8px}
+.seg{overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;display:flex;background:var(--ln);border-radius:10px;padding:2px;margin:0 0 12px}
+.seg button{flex:1 0 auto;white-space:nowrap;padding-left:12px;padding-right:12px;border:0;background:none;color:var(--tx);font:inherit;font-size:14px;padding:7px 4px;border-radius:8px}
 .seg button.on{background:var(--card);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.15)}
 .chips{display:flex;gap:8px;margin:-4px 0 12px}.chips button{border:1px solid var(--ln);background:var(--card);color:var(--tx);border-radius:16px;padding:5px 12px;font:inherit;font-size:13px}
 .tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
@@ -69,3 +69,7 @@ ol.guia{margin:0 0 8px;padding-left:20px;font-size:13.5px}ol.guia li{margin:3px 
 .dictbar{position:fixed;left:0;right:0;bottom:calc(58px + env(safe-area-inset-bottom));z-index:9;background:var(--card);border-top:1px solid var(--ln);box-shadow:0 -4px 12px rgba(0,0,0,.08);padding:8px 12px}
 .dictbar textarea{max-width:736px;margin:0 auto;display:block}.dictbar .btns{max-width:736px;margin:6px auto 0;display:flex;flex-wrap:wrap;gap:6px}.dictbar .btn{padding:8px 12px;font-size:14px}.btn.ok{background:var(--pos)}
 body.anadir main{padding-bottom:calc(86px + 150px + env(safe-area-inset-bottom))}
+
+.seg::-webkit-scrollbar{display:none}
+
+.pitem{border-top:1px solid var(--ln);padding:8px 0}.pitem:first-of-type{border-top:0}.pt{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}.pt .sub{display:block}.pitem .btns{margin-top:6px}.btn.sm{padding:6px 10px;font-size:13px}.pitem.hecho{opacity:.55}

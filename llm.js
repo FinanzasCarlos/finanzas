@@ -33,7 +33,7 @@ REGLAS
     const cats = ["Ingreso", "Fijo", "Variable", "Casa", "Otro"].map((g) => { const l = ctx.listas.filter((x) => x.grupo === g).map((x) => x.cat); return l.length ? `${g}: ${l.join(", ")}` : ""; }).filter(Boolean).join("\n");
     const invs = ctx.invMeta.filter((m) => m.estado !== "Cerrada").map((m) => `${m.nombre} (cuenta ${m.cuenta})`).join("; ");
     const fmt = (r) => `${r.tipo} | ${r.cuenta} | ${r.cat || "-"} | ${r.concepto} | ${r.fecha}`;
-    const ej = P().similares(texto, ctx.datos, 12);
+    const ej = typeof P().similares === "function" ? P().similares(texto, ctx.datos, 12) : [];
     const extra = []; const tipoCta = (n) => (ctx.cuentas.find((c) => c.cuenta === n) || {}).tipo;
     const push = (arr) => arr.forEach((r) => { if (!ej.includes(r) && !extra.includes(r)) extra.push(r); });
     push(ctx.datos.filter((r) => r.tipo === "Traspaso" && tipoCta(r.cuenta) === "Inversión" && r.importe > 0).slice(-4));
@@ -56,12 +56,41 @@ ${ej.concat(extra).map(fmt).join("\n")}${cand}
 Frase dictada: «${texto}»`;
   }
 
-  async function llamar(key, modelo, mensajes) {
-    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: modelo, temperature: 0, response_format: { type: "json_object" }, max_tokens: 1500, messages: mensajes }) });
+  const BASE = "https://api.groq.com/openai/v1";
+  const LSM = "fin_groq_model";
+  const getModel = () => { try { return localStorage.getItem(LSM) || ""; } catch (e) { return ""; } };
+  const setModel = (m) => { try { m ? localStorage.setItem(LSM, m.trim()) : localStorage.removeItem(LSM); } catch (e) { /* */ } };
+  async function pedir(url, key, opt) {
+    const r = await fetch(url, Object.assign({ headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" } }, opt || {}));
     const t = await r.text(); let j; try { j = JSON.parse(t); } catch (e) { j = null; }
     if (!r.ok) { const e = new Error((j && j.error && j.error.message) || ("Error " + r.status)); e.status = r.status; throw e; }
-    return j.choices[0].message.content;
+    return j;
+  }
+  const EXCL = /whisper|guard|tts|embed|playai|orpheus|safeguard|moderation/i;
+  const PREF = [/llama-3\.3-70b/, /gpt-oss-120b/, /llama-4/, /qwen/, /kimi/, /gpt-oss-20b/, /llama-3\.1-8b/, /llama/];
+  let cacheMods = null;
+  async function candidatos(key) {
+    const man = getModel(); let ids = [];
+    try { if (!cacheMods) cacheMods = (await pedir(BASE + "/models", key)).data.map((x) => x.id); ids = cacheMods; } catch (e) { if (e.status === 401) throw e; }
+    const ok = ids.filter((i) => !EXCL.test(i)), out = [];
+    PREF.forEach((p) => ok.filter((i) => p.test(i)).forEach((i) => { if (!out.includes(i)) out.push(i); }));
+    ok.forEach((i) => { if (!out.includes(i)) out.push(i); });
+    if (!out.length) out.push("llama-3.3-70b-versatile");
+    return (man ? [man] : []).concat(out.filter((x) => x !== man)).slice(0, 4);
+  }
+  async function llamar(key, modelo, mensajes, json) {
+    const body = { model: modelo, temperature: 0, max_tokens: 1500, messages: mensajes };
+    if (json !== false) body.response_format = { type: "json_object" };
+    try { const j = await pedir(BASE + "/chat/completions", key, { method: "POST", body: JSON.stringify(body) }); return j.choices[0].message.content; }
+    catch (e) { if (e.status === 400 && json !== false && /response_format|json/i.test(e.message)) return llamar(key, modelo, mensajes, false); throw e; }
+  }
+  async function conModelo(key, mensajes) {
+    const cands = await candidatos(key); let ult = null;
+    for (const m of cands) {
+      try { return { out: await llamar(key, m, mensajes), modelo: m }; }
+      catch (e) { ult = e; if (e.status === 401 || e.status === 403 && !/model/i.test(e.message)) throw e; }
+    }
+    throw ult || new Error("Sin modelos disponibles");
   }
 
   function matchLista(v, valores) {
@@ -110,16 +139,15 @@ Frase dictada: «${texto}»`;
   async function interpretar(texto, ctx) {
     const key = getKey(); if (!key) throw new Error("Falta la clave de Groq (Inputs → Otros).");
     const msgs = [{ role: "system", content: SYSTEM }, { role: "user", content: contexto(texto, ctx) }];
-    let out;
-    try { out = await llamar(key, "llama-3.3-70b-versatile", msgs); }
-    catch (e) { if (e.status === 429 || e.status === 404 || e.status === 400) out = await llamar(key, "llama-3.1-8b-instant", msgs); else throw e; }
+    const { out } = await conModelo(key, msgs);
     let json; try { json = JSON.parse(out); } catch (e) { const m = out.match(/\{[\s\S]*\}/); if (!m) throw new Error("La IA no devolvió un JSON válido."); json = JSON.parse(m[0]); }
     return convertir(json, ctx, texto);
   }
   async function probar() {
     const key = getKey(); if (!key) throw new Error("Escribe y guarda primero la clave.");
-    const out = await llamar(key, "llama-3.1-8b-instant", [{ role: "system", content: 'Responde solo con JSON: {"ok":true}' }, { role: "user", content: "hola" }]);
-    return out;
+    cacheMods = null;
+    const { modelo } = await conModelo(key, [{ role: "system", content: 'Responde solo con JSON: {"ok":true}' }, { role: "user", content: "hola" }]);
+    return modelo;
   }
-  root.FinLLM = { interpretar, probar, getKey, setKey, iaOn, setIaOn, _contexto: contexto, _convertir: convertir, SYSTEM };
+  root.FinLLM = { interpretar, probar, getModel, setModel, getKey, setKey, iaOn, setIaOn, _contexto: contexto, _convertir: convertir, SYSTEM };
 })(window);

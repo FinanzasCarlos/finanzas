@@ -447,6 +447,12 @@
     return { filas, avisos, invAport, invValor };
   }
 
-  root.FinParser = { interpretar, norm, shiftConcepto, parseFecha, parseImportes };
+  /* ejemplos del histórico parecidos a un texto (sin importes) para dárselos a la IA */
+  function similares(texto, datos, k) {
+    const idx = buildIndex(datos), res = idx.best(tokens(texto), null, (k || 10) * 4), seen = new Set(), out = [];
+    for (const x of res) { const key = x.r.concepto + "|" + x.r.cat; if (seen.has(key)) continue; seen.add(key); out.push(x.r); if (out.length >= (k || 10)) break; }
+    return out;
+  }
+  root.FinParser = { interpretar, norm, shiftConcepto, parseFecha, parseImportes, similares, tokens };
   if (typeof module !== "undefined" && module.exports) module.exports = root.FinParser;
 })(typeof window !== "undefined" ? window : globalThis);
