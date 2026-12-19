@@ -30,6 +30,7 @@
     d.innerHTML = items.map((i) => `<span><i style="background:${i.color}"></i>${esc(i.name)}</span>`).join("");
     el.appendChild(d);
   }
+  function placeTip(t, x, W) { t.style.display = "block"; t.style.top = "4px"; const w = t.offsetWidth; t.style.left = Math.max(4, Math.min(W - w - 4, x > W / 2 ? x - w - 10 : x + 10)) + "px"; }
   function tip(el) { const t = document.createElement("div"); t.className = "tip"; t.style.display = "none"; el.appendChild(t); return t; }
 
   /* ---- líneas (series con mismo eje X) ---- */
@@ -57,7 +58,7 @@
       const i = Math.max(0, Math.min(n - 1, Math.round(((x - padL) / (W - padL - padR)) * (n - 1))));
       cur.setAttribute("x1", X(i)); cur.setAttribute("x2", X(i)); cur.style.display = "";
       t.innerHTML = `<b>${esc(o.x[i])}</b>` + o.series.map((s) => `<div><i style="background:${s.color}"></i>${esc(s.name)}: ${s.data[i] == null ? "–" : (o.fmt || eur0)(s.data[i])}</div>`).join("");
-      t.style.display = "block"; t.style.left = Math.min(W - 170, Math.max(4, X(i) - 60)) + "px";
+      placeTip(t, X(i), W);
     };
     hit.addEventListener("pointermove", move); hit.addEventListener("pointerdown", move);
     hit.addEventListener("pointerleave", () => { t.style.display = "none"; cur.style.display = "none"; });
@@ -97,7 +98,7 @@
       const r = el.querySelector("svg").getBoundingClientRect(), x = (ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left;
       const i = Math.max(0, Math.min(n - 1, Math.floor((x - padL) / cw)));
       t.innerHTML = `<b>${esc(o.x[i])}</b>` + o.series.map((s) => `<div><i style="background:${s.color}"></i>${esc(s.name)}: ${(o.fmt || eur0)(s.data[i] || 0)}</div>`).join("") + (o.line ? `<div><i style="background:${o.line.color}"></i>${esc(o.line.name)}: ${pct(o.line.data[i])}</div>` : "");
-      t.style.display = "block"; t.style.left = Math.min(W - 170, Math.max(4, padL + cw * i - 40)) + "px";
+      placeTip(t, padL + cw * i + cw / 2, W);
     };
     hit.addEventListener("pointermove", move); hit.addEventListener("pointerdown", move);
     hit.addEventListener("pointerleave", () => (t.style.display = "none"));

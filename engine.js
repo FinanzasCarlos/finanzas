@@ -74,14 +74,15 @@
     const s = this.invSeries()[nombre]; opts = opts || {};
     const vm = Object.keys(s.valor).filter((k) => k <= ym).sort();
     const ultimoValorMes = vm.length ? vm[vm.length - 1] : null;
-    const valor = ultimoValorMes ? s.valor[ultimoValorMes] : 0;
-    const corte = opts.hastaAportado || (ultimoValorMes || "0000-00"); // aportaciones posteriores al último valor se ocultan
+    const valorReal = ultimoValorMes ? s.valor[ultimoValorMes] : 0;
+    // Todas las aportaciones hasta ym cuentan. Las posteriores al último valor se suman al valor como valor provisional
+    // (así no aparece una pérdida falsa hasta que se informe el valor real del mes).
     let neto = 0, bruto = 0, pendiente = 0;
     for (const k of Object.keys(s.aport)) {
-      if (k <= corte) { neto += s.aport[k]; if (s.aport[k] > 0) bruto += s.aport[k]; }
-      else if (k <= ym) pendiente += s.aport[k];
+      if (k <= ym) { neto += s.aport[k]; if (s.aport[k] > 0) bruto += s.aport[k]; if (!ultimoValorMes || k > ultimoValorMes) pendiente += s.aport[k]; }
     }
-    return { valor, neto: r2(neto), bruto: r2(bruto), pendiente: r2(pendiente), ultimoValorMes };
+    const prov = !opts.hastaAportado;
+    return { valor: r2(prov ? valorReal + pendiente : valorReal), valorReal, neto: r2(neto), bruto: r2(bruto), pendiente: prov ? r2(pendiente) : 0, ultimoValorMes };
   };
   P.invEstadoExcel = function (nombre, ym) { // criterio del Excel (aportado hasta el mes elegido)
     const e = this.invEstado(nombre, ym, { hastaAportado: ym });

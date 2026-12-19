@@ -112,7 +112,7 @@
         taken.push([s, e]);
         let cuenta = name;
         if (name === "Imagin 1" && /ahorro/.test(n.slice(e, e + 9))) { cuenta = "Imagin Ahorro"; taken[taken.length - 1][1] = e + 9; }
-        if (name === "Trade Republic" && /inversion/.test(n.slice(e, e + 12))) cuenta = "Trade Republic Inversiones";
+        if (name === "Trade Republic" && /^\s*inversion/.test(n.slice(e, e + 14))) cuenta = "Trade Republic Inversiones";
         out.push({ cuenta, start: s, end: taken[taken.length - 1][1] });
       }
     }
@@ -183,7 +183,7 @@
     for (const seg of segs) {
       const n = norm(seg), removed = [];
       const fd = parseFecha(n, hoy); if (fd.span) removed.push(fd.span);
-      const cu = findCuentas(n, cuentas);
+      const cuAll = findCuentas(n, cuentas), seenC = new Set(), cu = cuAll.filter((c) => !seenC.has(c.cuenta) && seenC.add(c.cuenta));
       const valVerb0 = /\b(valor|vale|valen|cierre|valoracion|tengo|esta en|saldo)\b/.test(n);
       let inv = findInv(n, metas, cu); if (inv && inv.meta.estado === "Cerrada" && !valVerb0) inv = null;
       if (inv) removed.push([inv.start, inv.end]);
@@ -199,14 +199,15 @@
       let gastoVerb = /\b(pague|pagado|pago|gaste|compre|compra|comi|cene|desayune|almorce|invite|adelante|me cobraron|cargo|cena|comida|almuerzo|desayuno|pedido)/.test(n) || (reemb && /\bme (lo |la )?(devuelve|devuelven|devolvera|devolveran)\b/.test(n));
       if (/\b(ha|han) devuelto|devolvi/.test(n)) gastoVerb = false;
       const ingresoVerb = /\b(cobre|cobro|me (han )?(ingresado|ingresaron|pagado|pagaron|transferido|transfirieron|abonado|abonaron)|nomina|ingreso|ingrese|me ha(n)? dado|intereses|me llega|abono)/.test(n);
-      const aporVerb = /\b(aport|invert|invirt|meti|inversion)/.test(n);
+      const aporVerb = /\b(aport|invert|invirt|meti|meto|inversion)/.test(n);
       const valVerb = /\b(valor|vale|valen|cierre|valoracion|tengo|esta en|saldo)\b/.test(n);
-      const trasVerb = /\b(traspas|transfer|pase|paso|movi|mande|envie|ingrese)/.test(n);
+      const trasVerb = /\b(traspas|transfer|pase|paso|movi|muev|mover|mande|mando|envie|envio|ingrese|meto|meti|pongo|puse)/.test(n);
+      const invMention = /\ba (?:mis |la parte de |la cuenta de |la seccion de |mi parte de )?(?:inversion(?:es)?|invertir)\b/.test(n);
       const cobee = /cobee/.test(n) || cu.some((c) => c.cuenta === "Cobee");
 
       if (gastoVerb && reemb) { const rm = n.match(/\s*(y\s+)?(me|nos)\s+(lo\s+|la\s+)?(devuelv|reembols|ha devuelto|han devuelto|devolvi)/); if (rm) removed.push([rm.index, n.length]); }
       // quitar cuentas (con preposición previa) del texto de concepto
-      cu.forEach((c) => { let s = c.start; const pre = n.slice(Math.max(0, s - 8), s).match(/(?:con|de|desde|en|a|por|hacia|mi cuenta de|cuenta)\s+$/); if (pre) s -= pre[0].length; removed.push([s, c.end]); });
+      cuAll.forEach((c) => { let s = c.start; const pre = n.slice(Math.max(0, s - 30), s).match(/(?:(?:con|de|desde|en|a|por|hacia|mi)\s+)?(?:(?:la|mi|el|tu)\s+)?(?:(?:tarjeta|cuenta)\s+(?:de\s+)?)?$/); if (pre) s -= pre[0].length; removed.push([s, c.end]); });
 
       const limpio = () => {
         let t = seg.split("").map((ch, i) => (removed.some(([a, b]) => i >= a && i < b) ? "\u0001" : ch)).join("").replace(/\u0001+/g, " ");
@@ -215,6 +216,28 @@
         return cap(t);
       };
 
+      /* --- ingreso en negativo (dietas / otros ingresos que se restan) --- */
+      {
+        const catIng = ctx.listas.filter((l) => l.grupo === "Ingreso" && l.cat !== "Ingreso Cobee").find((l) => n.includes(norm(l.cat)));
+        const negCue = /\b(menos|negativ\w*|rest\w*|minor\w*|descont\w*|reduc\w*|disminu\w*)/.test(n);
+        const posIng = /\bme (han |ha )?(ingres|pag|transfer|abon)|\bcobr/.test(n);
+        if (catIng && !inv && (negCue || (cobee && !posIng))) {
+          const ci = n.indexOf(norm(catIng.cat)); removed.push([ci, ci + catIng.cat.length]);
+          let c0 = limpio().replace(/(?<![a-záéíóúñ])(como|que|los|las|ingresos?|minor\w*|rest\w*|menos|negativ\w*|reduc\w*|descont\w*|disminu\w*|a|de|por|y)(?![a-záéíóúñ])/gi, " ").replace(/\s+/g, " ").trim();
+          const concepto = cap(c0) || "Resta de ingresos", cn = dietas ? `Dieta pendiente: ${concepto}` : concepto;
+          if (cobee) {
+            const me = mesExplicito(n, hoy); let rev = "Sí";
+            const mesCobee = me ? `${me.y || fd.fecha.slice(0, 4)}-${pad(me.m + 1)}` : fd.fecha.slice(0, 7);
+            mk({ fecha: fd.fecha, mesCobee, cuenta: "Cobee", tipo: "Ingreso", cat: catIng.cat, concepto, importe: -importe, revisar: rev, _nota: "Ingreso Cobee que resta de «" + catIng.cat + "»" });
+            avisos.push(`Cobee ${fmtEur(importe)}: una sola fila (Cobee, Ingreso, «${catIng.cat}», negativo). Cuenta como Ingreso Cobee, resta de «${catIng.cat}» y no es gasto. Mes Cobee ${mesCobee}: compruébalo.`);
+          } else {
+            const cuenta = (cu[0] || {}).cuenta || modoCuenta;
+            mk({ fecha: fd.fecha, cuenta, tipo: "Ingreso", cat: catIng.cat, concepto: cn, importe: -importe, revisar: cu[0] ? "" : "Sí", _nota: "ingreso en negativo" });
+            avisos.push(`Resta ${fmtEur(importe)} de «${catIng.cat}» en ${cuenta}.`);
+          }
+          continue;
+        }
+      }
       /* --- valor de inversión --- */
       if (inv && valVerb && !/aport|invert|invirt/.test(n)) {
         const mesRef = fd.span ? fd.fecha.slice(0, 7) : hoy.slice(0, 7);
@@ -239,20 +262,24 @@
         if (!concepto) { const { y, m } = fromYmNum(ymNum(fd.fecha)); concepto = `Inversión ${inv.meta.nombre.replace(/\s+TR$/, "")} ${cap(MES[m - 1])} ${y}`; }
         const gk = "t" + (++tcount);
         mk({ fecha: fd.fecha, cuenta: origen, tipo: "Traspaso", concepto, importe: -importe, grupoKey: gk, revisar, _nota: nota });
-        mk({ fecha: fd.fecha, cuenta: cuentaInv, tipo: "Traspaso", concepto, importe: importe, grupoKey: gk, revisar, _nota: nota });
-        invAport.push({ inv: inv.meta.nombre, mes: fd.fecha.slice(0, 7), importe });
-        avisos.push(`Aportación a ${inv.meta.nombre}: ${fmtEur(importe)} (no se verá en Inversiones hasta que anotes el valor de ese mes).`);
+        mk({ fecha: fd.fecha, cuenta: cuentaInv, tipo: "Traspaso", concepto, importe: importe, grupoKey: gk, revisar, _nota: nota, inv: inv.meta.nombre });
+        avisos.push(`Aportación a ${inv.meta.nombre}: ${fmtEur(importe)} (suma al capital de Inversiones; el beneficio no cambia hasta que dictes el valor de fin de mes).`);
         if (inv.ambiguo) avisos.push(`«${inv.meta.nombre}»: había varias inversiones con ese nombre; compruébalo.`);
         if (revisar) avisos.push(`No me has dicho de qué cuenta sale el dinero: he supuesto ${origen}.`);
         continue;
       }
       /* --- traspaso entre cuentas --- */
+      if (cu.length === 1 && invMention && trasVerb && !reemb) {
+        const dst = cuentas.find((c) => c.tipo === "Inversión" && c.cuenta !== cu[0].cuenta && norm(c.cuenta).startsWith(norm(cu[0].cuenta)));
+        if (dst) { cu.push({ cuenta: dst.cuenta, start: n.length, end: n.length, forced: true }); }
+      }
       if (cu.length >= 2 && trasVerb && !reemb) {
         let o = null, d = null;
+        if (cu[1] && cu[1].forced) { o = cu[0].cuenta; d = cu[1].cuenta; }
         for (const c of cu) {
           const pre = n.slice(Math.max(0, c.start - 10), c.start);
-          if (!o && /\b(desde|de)\s+(mi\s+)?(cuenta\s+)?(de\s+)?$/.test(pre)) o = c.cuenta;
-          else if (!d && /\b(a|hacia|en|para)\s+(mi\s+)?(cuenta\s+)?(de\s+)?$/.test(pre)) d = c.cuenta;
+          if (!o && !(cu[1] && cu[1].forced) && /\b(desde|de)\s+(mi\s+)?(cuenta\s+)?(de\s+)?$/.test(pre)) o = c.cuenta;
+          else if (!d && !(cu[1] && cu[1].forced) && /\b(a|hacia|en|para)\s+(mi\s+)?(cuenta\s+)?(de\s+)?$/.test(pre)) d = c.cuenta;
         }
         let rev = "";
         if (!o || !d || o === d) { o = cu[0].cuenta; d = cu[1].cuenta; rev = "Sí"; avisos.push(`Traspaso «${seg}»: no tengo claro cuál es origen y cuál destino; he puesto ${o} → ${d}.`); }
@@ -261,8 +288,11 @@
         if (bt && bt.score >= 0.6) { const me = mesExplicito(n, hoy); concepto = shiftConcepto(bt.r.concepto, bt.r.fecha, fd.fecha, me ? (me.y || Number(fd.fecha.slice(0, 4))) * 12 + me.m : null); }
         if (!concepto) concepto = `Traspaso ${o} a ${d}`;
         const gk = "t" + (++tcount);
-        mk({ fecha: fd.fecha, cuenta: o, tipo: "Traspaso", concepto, importe: -importe, grupoKey: gk, revisar: rev });
-        mk({ fecha: fd.fecha, cuenta: d, tipo: "Traspaso", concepto, importe: importe, grupoKey: gk, revisar: rev });
+        const tipoC = (nm) => (cuentas.find((c) => c.cuenta === nm) || {}).tipo;
+        const invDe = (nm) => { if (tipoC(nm) !== "Inversión") return undefined; const l = metas.filter((m) => m.cuenta === nm && m.estado !== "Cerrada"); return l.length === 1 ? l[0].nombre : ""; };
+        const r1 = mk({ fecha: fd.fecha, cuenta: o, tipo: "Traspaso", concepto, importe: -importe, grupoKey: gk, revisar: rev, inv: invDe(o) });
+        const r2_ = mk({ fecha: fd.fecha, cuenta: d, tipo: "Traspaso", concepto, importe: importe, grupoKey: gk, revisar: rev, inv: invDe(d) });
+        [r1, r2_].forEach((f) => { if (f.inv === "") avisos.push(`El traspaso toca ${f.cuenta}: elige a qué inversión corresponde (o «No es aportación»).`); else if (f.inv) avisos.push(`Traspaso con ${f.cuenta}: se contará como ${f.importe > 0 ? "aportación a" : "retirada de"} ${f.inv}.`); });
         continue;
       }
       /* --- reembolso (sin gasto en la misma frase) --- */
@@ -312,8 +342,7 @@
         if (dietas && !reemb) {
           const cn = `Dieta pendiente: ${concepto}`;
           if (cuenta === "Cobee") {
-            mk({ fecha: fd.fecha, mesCobee, cuenta: "Cobee", tipo: "Agrupado", cat, concepto, importe: -importe, revisar: rev });
-            mk({ fecha: fd.fecha, cuenta: "(ajuste)", tipo: "Ingreso", cat: "Otros ingresos", concepto: cn, importe: -importe, revisar: rev });
+            mk({ fecha: fd.fecha, mesCobee, cuenta: "Cobee", tipo: "Ingreso", cat: "Otros ingresos", concepto, importe: -importe, revisar: rev });
           } else mk({ fecha: fd.fecha, cuenta, tipo: "Ingreso", cat: "Otros ingresos", concepto: cn, importe: -importe, revisar: rev });
           avisos.push(`Dieta: restada de «Otros ingresos» (${fmtEur(importe)}); no cuenta como gasto.`);
           continue;
