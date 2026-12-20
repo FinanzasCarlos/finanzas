@@ -11,8 +11,8 @@
   const r2 = (x) => Math.round((x + Number.EPSILON) * 100) / 100;
   const numEs = (v) => { if (typeof v === "number") return v; let t = String(v == null ? "" : v).trim().replace(/\s/g, "").replace("€", ""); if (!t) return NaN; if (t.includes(",") && t.includes(".")) t = t.replace(/\./g, "").replace(",", "."); else if (t.includes(",")) t = t.replace(",", "."); return Number(t); };
 
-  const SYSTEM = `Eres el asistente de un libro de finanzas personales (España, euros). Conviertes una frase dictada en movimientos. Responde SOLO con un objeto JSON válido, sin texto fuera del JSON, con esta forma:
-{"movimientos":[{"fecha":"YYYY-MM-DD","cuenta":"","tipo":"Gasto|Ingreso|Reembolso|Traspaso","categoria":"","concepto":"","importe":0,"mesCobee":"YYYY-MM o vacío","traspaso":"t1 o vacío","inversion":"","vinculado":"","revisar":false,"nota":""}],"valores":[{"inversion":"","mes":"YYYY-MM","valor":0}],"dudas":[]}
+  const SYSTEM0 = `Eres el asistente de un libro de finanzas personales (España, euros). Conviertes una frase dictada en movimientos. Responde SOLO con un objeto JSON válido, sin texto fuera del JSON, con esta forma:
+{"movimientos":[{"fecha":"YYYY-MM-DD","cuenta":"","tipo":"Gasto|Ingreso|Reembolso|Traspaso","categoria":"","concepto":"","importe":0,"mesCobee":"YYYY-MM o vacío","inmueble":"","traspaso":"t1 o vacío","inversion":"","vinculado":"","revisar":false,"nota":""}],"valores":[{"inversion":"","mes":"YYYY-MM","valor":0}],"dudas":[]}
 REGLAS
 1. Signo del importe: Gasto negativo; Ingreso positivo; Reembolso positivo; Traspaso = DOS movimientos con el mismo "traspaso" (ej. "t1"): uno negativo en la cuenta de origen y otro positivo en la de destino, misma fecha y mismo concepto, categoria vacía.
 2. "cuenta" y "categoria" deben ser EXACTAMENTE un valor de las listas dadas. "Imagin" significa "Imagin 1" salvo que diga "ahorro". Si el usuario no dice la cuenta, elige la más probable según los ejemplos y pon revisar=true.
@@ -25,6 +25,7 @@ REGLAS
 9. Traspaso a/desde una cuenta de tipo Inversión (aportación o retirada): dos filas como en la regla 1; en la fila de la cuenta de inversión rellena "inversion" con el nombre EXACTO de la lista de inversiones si se deduce de la frase, o "" si no.
 10. El valor de una inversión a fin de mes ("el MSCI World vale 2.100,50") va en "valores" (inversion exacta de la lista, mes YYYY-MM, valor), NO en movimientos.
 11. No inventes datos. Si algo es dudoso: revisar=true, "nota" corta, y añádelo a "dudas" en una frase.
+12b. Si la categoría es de casa y hay varios inmuebles (lista "Inmuebles"), rellena "inmueble" con el nombre EXACTO del inmueble mencionado; si no se menciona, vacío.
 12. Varios movimientos en la frase → varios objetos. "traspaso", "inversion", "vinculado", "mesCobee" y "nota" van vacíos si no aplican.`;
 
   function contexto(texto, ctx) {
@@ -37,7 +38,7 @@ REGLAS
     const extra = []; const tipoCta = (n) => (ctx.cuentas.find((c) => c.cuenta === n) || {}).tipo;
     const push = (arr) => arr.forEach((r) => { if (!ej.includes(r) && !extra.includes(r)) extra.push(r); });
     push(ctx.datos.filter((r) => r.tipo === "Traspaso" && tipoCta(r.cuenta) === "Inversión" && r.importe > 0).slice(-4));
-    push(ctx.datos.filter((r) => r.cuenta === "Cobee").slice(-3));
+    const TJ = ctx.cuentas.filter((c) => c.tipo === "Tarjeta sin saldo").map((c) => c.cuenta); push(ctx.datos.filter((r) => TJ.includes(r.cuenta)).slice(-3));
     push(ctx.datos.filter((r) => r.tipo === "Ingreso" && r.importe < 0).slice(-3));
     let cand = "";
     if (/devuelv|devolv|reembols|bizum|mitad|me paga|me pagan/i.test(texto)) {
@@ -49,7 +50,7 @@ REGLAS
 Cuentas: ${cuentas}
 Categorías (grupo: lista):
 ${cats}
-Inversiones activas: ${invs}
+Inmuebles: ${(ctx.inmuebles || []).map((x) => x.nombre).join("; ") || "ninguno"}\nInversiones activas: ${invs}
 Ejemplos del histórico (tipo | cuenta | categoría | concepto | fecha):
 ${ej.concat(extra).map(fmt).join("\n")}${cand}
 
@@ -115,13 +116,14 @@ Frase dictada: «${texto}»`;
       imp = r2(imp);
       if (tipo === "Gasto") imp = -Math.abs(imp); else if (tipo === "Reembolso") imp = Math.abs(imp);
       let fecha = /^\d{4}-\d{2}-\d{2}$/.test(m.fecha || "") ? m.fecha : ctx.hoy; if (!/^\d{4}-\d{2}-\d{2}$/.test(m.fecha || "")) { avisos.push(`Fila ${i + 1}: fecha no entendida; puesta hoy.`); rev = "Sí"; }
-      let mesCobee = cuenta === "Cobee" ? (/^\d{4}-\d{2}$/.test(m.mesCobee || "") ? m.mesCobee : fecha.slice(0, 7)) : "";
+      let mesCobee = tipoCta(cuenta) === "Tarjeta sin saldo" ? (/^\d{4}-\d{2}$/.test(m.mesCobee || "") ? m.mesCobee : fecha.slice(0, 7)) : "";
       let grupoKey = null; if (tipo === "Traspaso") { const k = String(m.traspaso || "t1"); if (!gk[k]) gk[k] = "t" + (++kn); grupoKey = gk[k]; }
       let inv; if (tipo === "Traspaso" && tipoCta(cuenta) === "Inversión") { const dela = ctx.invMeta.filter((x) => x.cuenta === cuenta && x.estado !== "Cerrada").map((x) => x.nombre); const q = norm(String(m.inversion || "")).replace(/\s+/g, ""); inv = matchLista(m.inversion, dela) || (q ? dela.find((x) => norm(x).replace(/\s+/g, "").startsWith(q)) : "") || ""; if (!inv) { const l = ctx.invMeta.filter((x) => x.cuenta === cuenta && x.estado !== "Cerrada"); if (l.length === 1) inv = l[0].nombre; } }
       let vinc = null, vincLocal = null; const vs = String(m.vinculado == null ? "" : m.vinculado);
       if (/^fila:\d+$/i.test(vs)) vincLocal = Number(vs.split(":")[1]) - 1; else if (/^\d+$/.test(vs) && ctx.datos.some((d) => d.id === Number(vs))) vinc = Number(vs);
       if (tipo === "Reembolso" && vincLocal == null && vinc == null) { rev = "Sí"; nota = nota || "indica el gasto que reduce (Vinculado a)"; }
-      filas.push({ fecha, mesCobee, cuenta, tipo, cat, concepto: String(m.concepto || "").trim(), importe: imp, vinc, vincLocal, grupoKey, revisar: rev, filaOrig: null, catAnt: "", _nota: nota, inv });
+      const inmu = (ctx.inmuebles || []).find((x) => norm(x.nombre) === norm(String(m.inmueble || "")));
+      filas.push({ fecha, mesCobee, inmueble: inmu ? inmu.id : undefined, cuenta, tipo, cat, concepto: String(m.concepto || "").trim(), importe: imp, vinc, vincLocal, grupoKey, revisar: rev, filaOrig: null, catAnt: "", _nota: nota, inv });
     });
     filas.forEach((f) => { if (f.vincLocal != null && (f.vincLocal < 0 || f.vincLocal >= filas.length)) f.vincLocal = null; });
     // avisos de traspaso a inversión sin inversión elegida
@@ -138,7 +140,7 @@ Frase dictada: «${texto}»`;
 
   async function interpretar(texto, ctx) {
     const key = getKey(); if (!key) throw new Error("Falta la clave de Groq (Inputs → Otros).");
-    const msgs = [{ role: "system", content: SYSTEM }, { role: "user", content: contexto(texto, ctx) }];
+    const msgs = [{ role: "system", content: systemFor(ctx) }, { role: "user", content: contexto(texto, ctx) }];
     const { out } = await conModelo(key, msgs);
     let json; try { json = JSON.parse(out); } catch (e) { const m = out.match(/\{[\s\S]*\}/); if (!m) throw new Error("La IA no devolvió un JSON válido."); json = JSON.parse(m[0]); }
     return convertir(json, ctx, texto);
@@ -149,5 +151,10 @@ Frase dictada: «${texto}»`;
     const { modelo } = await conModelo(key, [{ role: "system", content: 'Responde solo con JSON: {"ok":true}' }, { role: "user", content: "hola" }]);
     return modelo;
   }
-  root.FinLLM = { interpretar, probar, getModel, setModel, getKey, setKey, iaOn, setIaOn, _contexto: contexto, _convertir: convertir, SYSTEM };
+  function systemFor(ctx) {
+    const T = (ctx.cuentas || []).filter((c) => c.tipo === "Tarjeta sin saldo").map((c) => c.cuenta);
+    let t = SYSTEM0; if (!T.length) t = t.split("\n").filter((l) => !/^(6|7)\. /.test(l)).join("\n"); else t = t.replace(/Cobee/g, T[0]);
+    return t;
+  }
+  root.FinLLM = { interpretar, probar, getModel, setModel, getKey, setKey, iaOn, setIaOn, _contexto: contexto, _convertir: convertir, SYSTEM: SYSTEM0 };
 })(window);

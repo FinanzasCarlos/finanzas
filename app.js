@@ -37,30 +37,52 @@
   const tbl = (head, rows, opt) => `<div class="tw"><table class="${opt || ""}"><thead><tr>${head.map((h, i) => `<th class="${i ? "r" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
   const tr = (cells, c) => `<tr class="${c || ""}">${cells.map((x, i) => `<td class="${i ? "r" : ""}">${x}</td>`).join("")}</tr>`;
   const warn = (t) => `<div class="warn">⚠ ${t}</div>`;
+  const tarjetas = () => window.SEED.cuentas.filter((c) => c.tipo === "Tarjeta sin saldo").map((c) => c.cuenta);
+  const esTarj = (n) => tarjetas().includes(n);
+  const tarjNombre = () => tarjetas()[0] || "tarjeta";
+  const ROLES_INM = ["oper", "intereses", "amort", "entrada", "compra", "alquiler"];
+  const needsInm = (cat) => eng.inmuebles.length > 1 && ROLES_INM.includes(eng.ROL[cat]);
+  const inmSel = (attrs, val) => `<select ${attrs}>${eng.inmuebles.map((x) => `<option value="${x.id}" ${Number(val) === x.id ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select>`;
 
   /* ================= SALDO Y PATRIMONIO ================= */
   function vSaldo() {
-    const hasta = S.saldoHoy ? today : eomYm(S.saldoMes), sp = eng.saldoPatrimonio(hasta), k = sp.casa;
+    const hasta = S.saldoHoy ? today : eomYm(S.saldoMes), sp = eng.saldoPatrimonio(hasta), k = sp.casa, hi = eng.tieneInversiones(), hc = eng.tieneInmuebles(), fz = window.SEED.fianza, hp = hi || hc;
     const casaCoste = k.entrada + k.amort, casaMerc = k.equity, coste = S.opcion === "coste";
     const patr = coste ? sp.coste : sp.opcion2;
-    let h = `<div class="filters"><label>Mes ${mInput("saldoMes", S.saldoMes)}</label><button class="chipb ${S.saldoHoy ? "on" : ""}" data-act="saldoHoy">Hoy</button></div><p class="muted" style="margin:-6px 4px 10px">Datos a ${fechaEs(hasta)}</p>`;
-    h += `<div class="kpis">${kpi("Saldo actual", eur0(sp.saldo))}${kpi("Saldo actualizado", eur0(sp.actualizado), "", "con plusvalías de inversiones")}${kpi("Patrimonio · a coste", eur0(sp.coste), "", "lo que has puesto")}${kpi("Patrimonio · a mercado", eur0(sp.opcion2), "", "saldo + valor − hipoteca")}</div>`;
-    h += card("Composición del patrimonio", seg("opcion", [["coste", "A coste"], ["mercado", "A mercado"]], S.opcion) +
-      chart("c_comp", (el) => C.donut(el, { rows: [{ etiqueta: "Dinero líquido", valor: Math.max(0, sp.liquido), color: "#2A7F86" }, { etiqueta: coste ? "Inversiones (aportado)" : "Inversiones (valor actual)", valor: Math.max(0, coste ? sp.saldoInv : sp.invertido), color: "#D49A00" }, { etiqueta: coste ? "Casa (pagado)" : "Casa (valor − hipoteca)", valor: Math.max(0, coste ? casaCoste : casaMerc), color: "#1F3A5F" }], center1: eur0(patr), center2: "patrimonio" })));
+    let h = "";
+    if (!window.SEED.datos.length) h += card("Bienvenido: empieza aquí", `<ol class="guia"><li><b>Cuentas</b> — crea tus cuentas con su saldo inicial.</li><li><b>Categorías</b> — en Presupuestos, crea las categorías de ingresos y gastos que te interesen.</li><li><b>Movimientos</b> — en Añadir, escribe o dicta lo que gastes, o importa tu histórico.</li></ol><div class="btns"><button class="btn" data-act="goto" data-tab="inputs" data-sub="cuentas">Crear cuentas</button><button class="btn sec" data-act="goto" data-tab="inputs" data-sub="guia">Ver la guía completa</button></div>`);
+    h += `<div class="filters"><label>Mes ${mInput("saldoMes", S.saldoMes)}</label><button class="chipb ${S.saldoHoy ? "on" : ""}" data-act="saldoHoy">Hoy</button></div><p class="muted" style="margin:-6px 4px 10px">Datos a ${fechaEs(hasta)}</p>`;
+    const kp = [kpi("Saldo actual", eur0(sp.saldo))];
+    if (hi) kp.push(kpi("Saldo actualizado", eur0(sp.actualizado), "", "con plusvalías de inversiones"));
+    if (hp) { kp.push(kpi("Patrimonio · a coste", eur0(sp.coste), "", "lo que has puesto")); kp.push(kpi("Patrimonio · a mercado", eur0(sp.opcion2), "", hc ? "saldo + valor − hipoteca" : "saldo actualizado")); }
+    h += `<div class="kpis">${kp.join("")}</div>`;
+    if (hp) {
+      const rowsD = [{ etiqueta: "Dinero líquido", valor: Math.max(0, sp.liquido), color: "#2A7F86" }];
+      if (hi) rowsD.push({ etiqueta: coste ? "Inversiones (aportado)" : "Inversiones (valor actual)", valor: Math.max(0, coste ? sp.saldoInv : sp.invertido), color: "#D49A00" });
+      if (hc) rowsD.push({ etiqueta: coste ? "Casa (pagado)" : "Casa (valor − hipoteca)", valor: Math.max(0, coste ? casaCoste : casaMerc), color: "#1F3A5F" });
+      h += card("Composición del patrimonio", seg("opcion", [["coste", "A coste"], ["mercado", "A mercado"]], S.opcion) + chart("c_comp", (el) => C.donut(el, { rows: rowsD, center1: eur0(patr), center2: "patrimonio" })));
+    }
     const nz = (g) => Math.abs(g.saldo) > 0.004 || Math.abs(g.actualizado) > 0.004;
-    const rowsB = sp.bancos.filter(nz).map((g) => tr([esc(g.grupo), eur(g.saldo), eur(g.actualizado), money(g.plusvalia)]));
-    const rowsI = sp.invs.filter(nz).map((g) => tr([esc(g.grupo), eur(g.saldo), eur(g.actualizado), money(g.plusvalia)]));
-    h += card("Saldos por cuenta", tbl(["Cuenta", "Saldo", "Actualizado", "Plusvalía"],
-      rowsB.concat([tr(["Total cuentas", eur(sp.saldoCuentas), eur(sp.saldoCuentas), ""], "tot")], rowsI,
-        [tr(["Total inversiones", eur(sp.saldoInv), eur(sp.saldoInv + sp.plusvalia), money(sp.plusvalia)], "tot"), tr(["SALDO TOTAL", eur(sp.saldo), eur(sp.actualizado), money(sp.plusvalia)], "big")])) +
-      `<p class="muted">Imagin Ahorro no incluye la fianza del inquilino (se edita en Cuentas).</p>`);
-    h += card("Patrimonio", tbl(["Concepto", ""], [
-      tr(["Dinero líquido (cuentas)", eur(sp.saldoCuentas)]), tr(["+ Inversiones (lo aportado)", eur(sp.saldoInv)]), tr(["+ Entrada inicial pagada", eur(k.entrada)]), tr(["+ Amortización acumulada", eur(k.amort)]), tr(["Patrimonio · a coste", eur(sp.coste)], "tot"),
-      tr(["Dinero líquido (cuentas)", eur(sp.saldoCuentas)]), tr(["+ Inversiones (valor actual)", eur(sp.invertido)]), tr(["+ Valor de mercado de la vivienda", eur(k.valor)]), tr(["− Capital pendiente de hipoteca", eur(k.capital)]), tr(["Patrimonio · a mercado", eur(sp.opcion2)], "tot")]));
-    h += card("Evolución del saldo y patrimonio", `<div class="filters"><label>Desde ${mInput("saldoDesde", S.saldoDesde)}</label><label>Hasta ${mInput("saldoHasta", S.saldoHasta)}</label></div>` +
-      chart("c_evo", (el) => { const s = eng.serieSaldo(S.saldoDesde, S.saldoHasta); C.line(el, { x: s.map((r) => lblYm(r.ym)), series: [
-        { name: "Saldo", color: "#2A7F86", data: s.map((r) => r.saldo) }, { name: "Saldo actualizado", color: "#5B8DB8", data: s.map((r) => r.actualizado), dash: true },
-        { name: "Patrimonio · coste", color: "#1F3A5F", data: s.map((r) => r.coste) }, { name: "Patrimonio · mercado", color: "#D49A00", data: s.map((r) => r.opcion2) }] }); }));
+    const rowsB = sp.bancos.filter(nz).map((g) => (hi ? tr([esc(g.grupo), eur(g.saldo), eur(g.actualizado), money(g.plusvalia)]) : tr([esc(g.grupo), eur(g.saldo)])));
+    let tb;
+    if (hi) {
+      const rowsI = sp.invs.filter(nz).map((g) => tr([esc(g.grupo), eur(g.saldo), eur(g.actualizado), money(g.plusvalia)]));
+      tb = tbl(["Cuenta", "Saldo", "Actualizado", "Plusvalía"], rowsB.concat([tr(["Total cuentas", eur(sp.saldoCuentas), eur(sp.saldoCuentas), ""], "tot")], rowsI,
+        [tr(["Total inversiones", eur(sp.saldoInv), eur(sp.saldoInv + sp.plusvalia), money(sp.plusvalia)], "tot"), tr(["SALDO TOTAL", eur(sp.saldo), eur(sp.actualizado), money(sp.plusvalia)], "big")]));
+    } else tb = tbl(["Cuenta", "Saldo"], rowsB.concat([tr(["SALDO TOTAL", eur(sp.saldo)], "big")]));
+    h += card("Saldos por cuenta", tb + (fz && fz.importe ? `<p class="muted">${esc(fz.cuenta || "Imagin Ahorro")} no incluye la fianza del inquilino (se edita en Cuentas).</p>` : ""));
+    if (hp) {
+      const A1 = [tr(["Dinero líquido (cuentas)", eur(sp.saldoCuentas)])], B1 = [tr(["Dinero líquido (cuentas)", eur(sp.saldoCuentas)])];
+      if (hi) { A1.push(tr(["+ Inversiones (lo aportado)", eur(sp.saldoInv)])); B1.push(tr(["+ Inversiones (valor actual)", eur(sp.invertido)])); }
+      if (hc) { A1.push(tr(["+ Entrada inicial pagada", eur(k.entrada)]), tr(["+ Amortización acumulada", eur(k.amort)])); B1.push(tr(["+ Valor de mercado de la vivienda", eur(k.valor)]), tr(["− Capital pendiente de hipoteca", eur(k.capital)])); }
+      A1.push(tr(["Patrimonio · a coste", eur(sp.coste)], "tot")); B1.push(tr(["Patrimonio · a mercado", eur(sp.opcion2)], "tot"));
+      h += card("Patrimonio", tbl(["Concepto", ""], A1.concat(B1)));
+    }
+    h += card("Evolución del saldo" + (hp ? " y patrimonio" : ""), `<div class="filters"><label>Desde ${mInput("saldoDesde", S.saldoDesde)}</label><label>Hasta ${mInput("saldoHasta", S.saldoHasta)}</label></div>` +
+      chart("c_evo", (el) => { const s = eng.serieSaldo(S.saldoDesde, S.saldoHasta); const ser = [{ name: "Saldo", color: "#2A7F86", data: s.map((r) => r.saldo) }];
+        if (hi) ser.push({ name: "Saldo actualizado", color: "#5B8DB8", data: s.map((r) => r.actualizado), dash: true });
+        if (hp) ser.push({ name: "Patrimonio · coste", color: "#1F3A5F", data: s.map((r) => r.coste) }, { name: "Patrimonio · mercado", color: "#D49A00", data: s.map((r) => r.opcion2) });
+        C.line(el, { x: s.map((r) => lblYm(r.ym)), series: ser }); }));
     return h;
   }
 
@@ -81,23 +103,22 @@
     let h = `<div class="filters"><label>Año ${ySel("igYear", S.igYear)}</label><label>Desde ${mSel("igDesde", S.igDesde)}</label><label>Hasta ${mSel("igHasta", S.igHasta)}</label></div>` +
       `<div class="chips"><button data-chip="mes">Último mes</button><button data-chip="anio">Año completo</button></div>`;
     if (S.igHasta < S.igDesde) return h + warn("El mes «hasta» es anterior al «desde».");
-    const p = eng.periodo(desde, hasta), y = p.pyg;
+    const p = eng.periodo(desde, hasta), y = p.pyg, hc = eng.tieneInmuebles();
     h += `<div class="kpis">${kpi("Ingresos", eur0(y.ingresos), "pos", "presup. " + eur0(p.tot.ingresosPre))}${kpi("Gastos", eur0(y.gastos), "neg", "presup. " + eur0(p.tot.fijosPre + p.tot.variablesPre + p.tot.casaPre))}</div>`;
     h += `<section class="card result ${y.resultado >= 0 ? "gain" : "loss"}"><span>RESULTADO DEL PERIODO</span><b>${eur(y.resultado)}</b><small>% de ahorro: ${pct(y.ahorro)}</small></section>`;
     h += card("Cuenta de resultados", tbl(["", "Importe", "% ingresos"], [
       tr(["Ingresos", `<span class="pos">${eur(y.ingresos)}</span>`, ""]),
-      ...[["− Gastos fijos", y.fijos], ["− Gastos variables", y.variables], ["− Gastos casa", y.casa], ["− Otras categorías", y.otras]].map(([l, v]) => tr([l, `<span class="neg">${eur(-v)}</span>`, y.ingresos ? pct(v / y.ingresos) : "–"])),
+      ...[["− Gastos fijos", y.fijos], ["− Gastos variables", y.variables]].concat(hc ? [["− Gastos casa", y.casa]] : [], [["− Otras categorías", y.otras]]).map(([l, v]) => tr([l, `<span class="neg">${eur(-v)}</span>`, y.ingresos ? pct(v / y.ingresos) : "–"])),
       tr(["TOTAL GASTOS", `<span class="neg">${eur(y.gastos)}</span>`, y.ingresos ? pct(y.gastos / y.ingresos) : "–"], "tot"),
       tr(["Resultado (ingresos − gastos)", money(y.resultado), pct(y.ahorro)], "tot"),
-      tr(["− Entrada + amortización casa (inversión)", `<span class="neg">${eur(-y.entradaAmort)}</span>`, ""]),
-      tr(["RESULTADO DE CAJA", money(y.resultadoCaja), ""], "big")]) + `<p class="muted">La entrada y la amortización de la casa son inversión: no cuentan como gasto.</p>`);
+      ...(hc ? [tr(["− Entrada + amortización casa (inversión)", `<span class="neg">${eur(-y.entradaAmort)}</span>`, ""]), tr(["RESULTADO DE CAJA", money(y.resultadoCaja), ""], "big")] : [])]) + (hc ? `<p class="muted">La entrada y la amortización de la casa son inversión: no cuentan como gasto.</p>` : ""));
     h += card("Ingresos", tBlock("Categoría", p.ingresos, p.tot.ingresos, p.tot.ingresosPre, { ingreso: true }));
     h += card("Gastos fijos", tBlock("Categoría", p.fijos, p.tot.fijos, p.tot.fijosPre));
     h += card("Gastos variables", tBlock("Categoría", p.variables, p.tot.variables, p.tot.variablesPre));
-    h += card("Gastos de la casa", tBlock("Concepto", p.casa, p.tot.casa, p.tot.casaPre) +
+    if (hc) h += card("Gastos de la casa", tBlock("Concepto", p.casa, p.tot.casa, p.tot.casaPre) +
       tbl(["Inversión en vivienda (no es gasto)", "Presup.", "Pagado"], p.memo.map((m) => tr([m.cat.replace("Casa - ", ""), m.presupuesto ? eur(m.presupuesto) : "–", eur(m.real)]))));
     h += card("Top 10 categorías de gasto", chart("c_top", (el) => C.hbars(el, { rows: eng.topGasto(desde, hasta, 10).map((x) => ({ cat: x.cat, valor: x.valor, color: x.grupo === "Casa" ? "#1F3A5F" : x.grupo === "Fijo" ? "#2A7F86" : "#D49A00" })) })) +
-      `<div class="legend"><span><i style="background:#2A7F86"></i>Fijo</span><span><i style="background:#D49A00"></i>Variable</span><span><i style="background:#1F3A5F"></i>Casa</span></div>`);
+      `<div class="legend"><span><i style="background:#2A7F86"></i>Fijo</span><span><i style="background:#D49A00"></i>Variable</span>${hc ? '<span><i style="background:#1F3A5F"></i>Casa</span>' : ""}</div>`);
     return h;
   }
 
@@ -128,12 +149,12 @@
   }
 
   function vCobee() {
-    const ds = window.SEED.datos, ms = new Set(); ds.forEach((d) => { if (d.cuenta === "Cobee" && d.mesCobee) ms.add(d.mesCobee); });
+    const ds = window.SEED.datos, ms = new Set(); ds.forEach((d) => { if (eng.tarj.has(d.cuenta) && d.mesCobee) ms.add(d.mesCobee); });
     const all = Array.from(ms).sort().reverse(), anios = Array.from(new Set(all.map((m) => m.slice(0, 4)))), sel = S.cobeeY || "12m";
     const lista = sel === "12m" ? all.slice(0, 12) : sel === "todo" ? all : all.filter((m) => m.startsWith(sel));
     const dm = (f) => f.slice(8, 10) + "/" + f.slice(5, 7);
     let tb = 0, tn = 0; const rows = lista.map((m) => {
-      const c = ds.filter((d) => d.cuenta === "Cobee" && d.mesCobee === m), fs = c.map((d) => d.fecha).sort();
+      const c = ds.filter((d) => eng.tarj.has(d.cuenta) && d.mesCobee === m), fs = c.map((d) => d.fecha).sort();
       const bruto = -c.reduce((a, d) => a + d.importe, 0);
       const neto = -ds.filter((d) => d.mesCobee === m && d.tipo !== "Ingreso" && d.tipo !== "Traspaso" && d.tipo !== "Agrupado").reduce((a, d) => a + d.importe, 0);
       tb += bruto; tn += neto;
@@ -142,12 +163,12 @@
     rows.push(tr(["Total", eur(tb), eur(tb - tn), eur(tn)], "tot"));
     const opts = [["12m", "Últimos 12 meses"], ["todo", "Todo"]].concat(anios.map((a) => [a, a]));
     return `<div class="filters"><label>Ver <select data-k="cobeeY">${opts.map(([v, l]) => `<option value="${v}" ${String(sel) === v ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>` +
-      card("Tarjeta Cobee por mes de cierre", `<p class="muted" style="margin:0 0 6px">Para comparar con el extracto de la tarjeta. Cada mes agrupa por «Mes Cobee»; debajo, el tramo de fechas de los gastos.</p>` + tbl(["Mes", "Gastado (bruto)", "Bizums devueltos", "Gasto neto tuyo"], rows));
+      card("Tarjeta " + esc(tarjNombre()) + " por mes de cierre", `<p class="muted" style="margin:0 0 6px">Para comparar con el extracto de la tarjeta. Cada mes agrupa por «Mes ${esc(tarjNombre())}»; debajo, el tramo de fechas de los gastos.</p>` + tbl(["Mes", "Gastado (bruto)", "Bizums devueltos", "Gasto neto tuyo"], rows));
   }
 
   function vGastos() {
-    const sub = S.sub.gastos;
-    return seg("sub.gastos", [["periodo", "Periodo"], ["anual", "Resumen anual"], ["evol", "Evolutivos"], ["cobee", "Cobee"]], sub) + (sub === "periodo" ? vPeriodo() : sub === "anual" ? vAnual() : sub === "cobee" ? vCobee() : vEvolutivos());
+    let sub = S.sub.gastos; if (sub === "cobee" && !eng.tieneTarjeta()) sub = "periodo";
+    return seg("sub.gastos", [["periodo", "Periodo"], ["anual", "Resumen anual"], ["evol", "Evolutivos"]].concat(eng.tieneTarjeta() ? [["cobee", esc(tarjNombre())]] : []), sub) + (sub === "periodo" ? vPeriodo() : sub === "anual" ? vAnual() : sub === "cobee" ? vCobee() : vEvolutivos());
   }
 
   /* ================= INVERSIONES ================= */
@@ -175,9 +196,13 @@
     const y = S.casaYear, d = `${y}-${String(S.casaDesde).padStart(2, "0")}-01`, hh = eomYm(`${y}-${String(S.casaHasta).padStart(2, "0")}`);
     return [d, hh, d.slice(0, 7), hh.slice(0, 7)];
   }
+  function filtroInm() {
+    if (eng.inmuebles.length < 2) return "";
+    return `<label>Inmueble<select data-k="casaInm"><option value="">Todos</option>${eng.inmuebles.map((x) => `<option value="${x.id}" ${String(S.casaInm) === String(x.id) ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select></label>`;
+  }
   function vCasa() {
-    const [d, hh, ym0, ym1] = casaRango(), c = eng.casa(d, hh, S.casaYear === "Todo" ? today : hh), hip = window.SEED.hipoteca;
-    let h = `<div class="filters"><label>Año ${ySel("casaYear", S.casaYear, true)}</label>${S.casaYear !== "Todo" ? `<label>Desde ${mSel("casaDesde", S.casaDesde)}</label><label>Hasta ${mSel("casaHasta", S.casaHasta)}</label>` : ""}</div>`;
+    const inm = S.casaInm ? Number(S.casaInm) : null, [d, hh, ym0, ym1] = casaRango(), c = eng.casa(d, hh, S.casaYear === "Todo" ? today : hh, inm);
+    let h = `<div class="filters">${filtroInm()}<label>Año ${ySel("casaYear", S.casaYear, true)}</label>${S.casaYear !== "Todo" ? `<label>Desde ${mSel("casaDesde", S.casaDesde)}</label><label>Hasta ${mSel("casaHasta", S.casaHasta)}</label>` : ""}</div>`;
     h += `<div class="kpis">${kpi("Capital pendiente", eur0(c.capital))}${kpi("Pagado de la casa", eur0(c.pagado), "", pct(c.pctPagado) + " del precio")}${kpi("Resultado del periodo", eur0(c.resultado), cls(c.resultado))}${kpi("Rentabilidad s/ inversión inicial", pct(c.rentab), cls(c.rentab))}</div>`;
     const money1 = (v) => eur(v);
     h += card("Resultado del periodo", tbl(["", "Importe"], [
@@ -191,17 +216,26 @@
       `<p class="muted">Solo la entrada y la amortización son inversión; ITP, notaría, etc. son gastos iniciales.</p>`);
     h += card("Posición de la vivienda", tbl(["Concepto", "Importe"], [tr(["Precio de compra", eur(c.precio)]), tr(["Capital pendiente hipoteca", eur(c.capital)]), tr(["Pagado del precio", eur(c.pagado)]), tr(["Valor de mercado actual", eur(c.valor)]), tr(["Equity (valor − capital)", money(c.equity)], "tot")]));
     h += card("Precio: pagado vs pendiente", chart("c_prec", (el) => C.donut(el, { rows: [{ etiqueta: "Pagado", valor: Math.max(0, c.pagado), color: "#2A7F86" }, { etiqueta: "Pendiente", valor: Math.max(0, c.capital), color: "#D6DEE6" }], center1: pct(c.pctPagado), center2: "pagado" })));
-    const compra = window.SEED.hipoteca.compra.slice(0, 7);
-    h += card("Ingresos y gastos por mes", chart("c_cm", (el) => { const a = ym0 < compra ? compra : ym0, s = eng.serieCasa(a, ym1 > last ? last : ym1); C.bars(el, { x: s.map((r) => lblYm(r.ym)), series: [{ name: "Ingresos", color: "#2E7D32", data: s.map((r) => r.ingresos) }, { name: "Gastos + financiación", color: "#C62828", data: s.map((r) => r.gastos) }] }); }) +
+    const compra = eng.inmueblesSel(inm).map((x) => x.compra).sort()[0].slice(0, 7);
+    h += card("Ingresos y gastos por mes", chart("c_cm", (el) => { const a = ym0 < compra ? compra : ym0, s = eng.serieCasa(a, ym1 > last ? last : ym1, inm); C.bars(el, { x: s.map((r) => lblYm(r.ym)), series: [{ name: "Ingresos", color: "#2E7D32", data: s.map((r) => r.ingresos) }, { name: "Gastos + financiación", color: "#C62828", data: s.map((r) => r.gastos) }] }); }) +
       `<p class="muted">Desde la compra (${lblYm(compra)}). Todo en positivo para comparar.</p>`);
     return h;
   }
 
   function vHipoteca() {
-    const hip = window.SEED.hipoteca, cuotas = hip.cuotas.filter((c) => c.cuota != null);
+    const inm = S.casaInm ? Number(S.casaInm) : null, hips = eng.inmueblesSel(inm).filter((x) => x.hipoteca).map((x) => x.hipoteca);
+    const fl = eng.inmuebles.length > 1 ? `<div class="filters">${filtroInm()}</div>` : "";
+    if (!hips.length) return fl + card("Hipoteca", "<p>Este inmueble no tiene hipoteca registrada. Puedes añadirla en Inputs → Inmuebles.</p>");
+    const hip = { capital: hips.reduce((a, x) => a + x.capital, 0) };
+    let cuotas;
+    if (hips.length === 1) cuotas = hips[0].cuotas.filter((c) => c.cuota != null);
+    else {
+      const cs = hips.map((x) => x.cuotas.filter((c) => c.cuota != null)), fechas = Array.from(new Set(cs.flatMap((l) => l.map((c) => c.fecha)))).sort();
+      cuotas = fechas.map((f) => { let cuota = 0, interes = 0, amort = 0, pendiente = 0; cs.forEach((l, i) => { const c = l.find((x) => x.fecha === f); if (c) { cuota += c.cuota; interes += c.interes; amort += c.amort; } const u = l.filter((x) => x.fecha <= f).pop(); pendiente += u ? u.pendiente : hips[i].capital; }); return { fecha: f, cuota, interes, amort, pendiente }; });
+    }
     const pag = cuotas.filter((c) => c.fecha <= today), nPag = pag.length, int = pag.reduce((a, c) => a + c.interes, 0), am = pag.reduce((a, c) => a + c.amort, 0);
     const pend = nPag ? pag[pag.length - 1].pendiente : hip.capital;
-    let h = `<div class="kpis">${kpi("Capital inicial", eur0(hip.capital))}${kpi("Capital pendiente", eur0(pend))}${kpi("Cuotas pagadas", nPag + " / " + cuotas.length)}${kpi("Cuota actual", cuotas[Math.min(nPag, cuotas.length - 1)] ? eur(cuotas[Math.min(nPag, cuotas.length - 1)].cuota) : "–")}</div>`;
+    let h = fl + `<div class="kpis">${kpi("Capital inicial", eur0(hip.capital))}${kpi("Capital pendiente", eur0(pend))}${kpi("Cuotas pagadas", nPag + " / " + cuotas.length)}${kpi("Cuota actual", cuotas[Math.min(nPag, cuotas.length - 1)] ? eur(cuotas[Math.min(nPag, cuotas.length - 1)].cuota) : "–")}</div>`;
     h += card("Intereses y amortización pagados", tbl(["", "Importe"], [tr(["Intereses pagados", eur(int)]), tr(["Capital amortizado", eur(am)]), tr(["Total pagado en cuotas", eur(int + am)], "tot")]));
     h += card("Capital pendiente a lo largo de la hipoteca", chart("c_hp", (el) => { const s = cuotas.filter((_, i) => i % 6 === 0); C.line(el, { x: s.map((c) => lblYm(c.fecha.slice(0, 7))), series: [{ name: "Capital pendiente", color: "#1F3A5F", data: s.map((c) => c.pendiente) }] }); }));
     h += card("Cuota: intereses vs amortización (cada año)", chart("c_hq", (el) => {
@@ -214,8 +248,10 @@
   }
 
   function vInv() {
-    const sub = S.sub.inv;
-    return seg("sub.inv", [["bolsa", "Inversiones"], ["casa", "Casa"], ["hip", "Hipoteca"]], sub) + (sub === "bolsa" ? vBolsa() : sub === "casa" ? vCasa() : vHipoteca());
+    const opt = []; if (eng.tieneInversiones()) opt.push(["bolsa", "Inversiones"]); if (eng.tieneInmuebles()) opt.push(["casa", "Casa"]); if (eng.tieneHipotecas()) opt.push(["hip", "Hipoteca"]);
+    if (!opt.length) return card("Inversiones y vivienda", "<p>Aún no tienes inversiones ni inmuebles. Añádelos en Inputs → Inversiones o Inmuebles.</p>");
+    let sub = S.sub.inv; if (!opt.some((o) => o[0] === sub)) sub = opt[0][0];
+    return (opt.length > 1 ? seg("sub.inv", opt, sub) : "") + (sub === "bolsa" ? vBolsa() : sub === "casa" ? vCasa() : vHipoteca());
   }
 
   /* ================= utilidades de edición ================= */
@@ -291,15 +327,16 @@
       <label>Cuenta<select id="ed_cuenta">${opts(cuentaList(), d.cuenta)}</select></label><label>Tipo<select id="ed_tipo">${opts(TIPOS, d.tipo)}</select></label>
       <label class="wide">Categoría<select id="ed_cat"><option value=""></option>${opts(catList(), d.cat)}</select></label>
       <label class="wide">Concepto<input type="text" id="ed_concepto" value="${esc(d.concepto)}"></label>
-      <label>Mes Cobee<input type="month" id="ed_mes" value="${d.mesCobee || ""}"></label><label>Vinculado a (ID)<input type="text" inputmode="numeric" id="ed_vinc" value="${d.vinc ?? ""}"></label>
+      ${tarjetas().length ? `<label>Mes ${esc(tarjNombre())}<input type="month" id="ed_mes" value="${d.mesCobee || ""}"></label>` : ""}${eng.inmuebles.length > 1 ? `<label>Inmueble${inmSel('id="ed_inm"', eng.inmDe(d))}</label>` : ""}<label>Vinculado a (ID)<input type="text" inputmode="numeric" id="ed_vinc" value="${d.vinc ?? ""}"></label>
       <label>Grupo traspaso<input type="text" inputmode="numeric" id="ed_grupo" value="${d.grupo ?? ""}"></label><label>Revisar<select id="ed_rev"><option value=""></option><option ${d.revisar === "Sí" ? "selected" : ""}>Sí</option></select></label></div>`;
   }
   async function saveMov() {
     const d = window.SEED.datos.find((x) => x.id === ES.editId); if (!d) return;
     const n = num(val("#ed_importe")); if (n == null) throw new Error("Importe no válido");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(val("#ed_fecha"))) throw new Error("Fecha no válida");
-    const nd = Object.assign({}, d, { fecha: val("#ed_fecha"), importe: n, cuenta: val("#ed_cuenta"), tipo: val("#ed_tipo"), cat: val("#ed_cat"), concepto: val("#ed_concepto").trim(), mesCobee: val("#ed_mes"),
+    const nd = Object.assign({}, d, { fecha: val("#ed_fecha"), importe: n, cuenta: val("#ed_cuenta"), tipo: val("#ed_tipo"), cat: val("#ed_cat"), concepto: val("#ed_concepto").trim(), mesCobee: tarjetas().length ? val("#ed_mes") : d.mesCobee,
       vinc: num(val("#ed_vinc")), grupo: num(val("#ed_grupo")), revisar: val("#ed_rev") });
+    if (eng.inmuebles.length > 1 && $("#ed_inm")) nd.inmueble = needsInm(nd.cat) ? Number(val("#ed_inm")) : (d.inmueble || null);
     await Store().updateDato(nd); Object.assign(d, nd); ES.editId = null; await refreshAll();
   }
   async function delMov() {
@@ -314,8 +351,8 @@
     let h = card("Cuentas", `<div class="tw"><table><thead><tr><th>Cuenta</th><th>Tipo</th><th class="r">Suma</th><th class="r">Saldo inicial</th></tr></thead><tbody>` +
       window.SEED.cuentas.map((c, i) => `<tr><td>${esc(c.cuenta)}<small class="sub">grupo: ${esc(c.grupo)}</small></td><td><select data-ci="${i}" data-cf="tipo">${opts(["Banco", "Inversión", "Tarjeta sin saldo", "Sin cuenta"], c.tipo)}</select></td><td class="r"><input type="checkbox" data-ci="${i}" data-cf="suma" ${c.suma ? "checked" : ""}></td><td class="r"><input class="in" type="text" inputmode="decimal" data-ci="${i}" data-cf="inicial" value="${String(c.inicial).replace(".", ",")}"></td></tr>`).join("") +
       `</tbody></table></div><div class="btns"><button class="btn" data-act="saveCuentas">Guardar cuentas</button></div><p class="muted">Los nombres no se pueden cambiar porque los usan tus movimientos.</p>`);
-    h += card("Fianza descontada del saldo", `<div class="fgrid"><label>Importe (€)<input type="text" inputmode="decimal" id="fz_imp" value="${String(f.importe ?? 0).replace(".", ",")}"></label><label>Desde<input type="date" id="fz_desde" value="${f.desde || ""}"></label></div><p class="muted">Se resta de Imagin Ahorro a partir de esa fecha.</p><div class="btns"><button class="btn" data-act="saveFianza">Guardar fianza</button></div>`);
-    h += card("Añadir cuenta", `<div class="fgrid"><label>Nombre<input type="text" id="nc_nombre"></label><label>Tipo<select id="nc_tipo">${opts(["Banco", "Inversión"], "Banco")}</select></label></div><div class="btns"><button class="btn sec" data-act="addCuenta">Añadir cuenta</button></div>`);
+    if (f.importe) h += card("Fianza descontada del saldo", `<div class="fgrid"><label>Importe (€)<input type="text" inputmode="decimal" id="fz_imp" value="${String(f.importe ?? 0).replace(".", ",")}"></label><label>Desde<input type="date" id="fz_desde" value="${f.desde || ""}"></label></div><p class="muted">Se resta de Imagin Ahorro a partir de esa fecha.</p><div class="btns"><button class="btn" data-act="saveFianza">Guardar fianza</button></div>`);
+    h += card("Añadir cuenta", `<div class="fgrid"><label>Nombre<input type="text" id="nc_nombre" placeholder="Ej.: Cuenta nómina"></label><label>Tipo<select id="nc_tipo"><option value="Banco">Cuenta o efectivo</option><option value="Inversión">Cuenta de inversión</option><option value="Tarjeta sin saldo">Tarjeta sin saldo</option></select></label><label>Saldo inicial (€)<input type="text" inputmode="text" id="nc_ini" placeholder="0,00"></label></div><p class="muted"><b>Tarjeta sin saldo</b>: una tarjeta de empresa (comida, beneficio…) que se recarga sola. Cada gasto con ella cuenta como gasto y, a la vez, como ingreso, y no tiene saldo propio.</p><div class="btns"><button class="btn sec" data-act="addCuenta">Añadir cuenta</button></div>`);
     return h;
   }
   async function saveCuentas() {
@@ -330,8 +367,14 @@
   async function addCuenta() {
     const nm = val("#nc_nombre").trim(); if (!nm) throw new Error("Escribe el nombre");
     if (window.SEED.cuentas.some((c) => c.cuenta.toLowerCase() === nm.toLowerCase())) throw new Error("Ya existe esa cuenta");
-    const cs = window.SEED.cuentas.concat([{ cuenta: nm, grupo: nm, suma: true, inicial: 0, tipo: val("#nc_tipo"), nota: "" }]);
-    await Store().saveKV("cuentas", cs); window.SEED.cuentas = cs; await refreshAll();
+    const tipo = val("#nc_tipo"), ini = val("#nc_ini").trim() === "" ? 0 : num(val("#nc_ini")); if (ini == null) throw new Error("Saldo inicial no válido");
+    const cs = window.SEED.cuentas.concat([{ cuenta: nm, grupo: nm, suma: tipo !== "Tarjeta sin saldo", inicial: tipo === "Tarjeta sin saldo" ? 0 : ini, tipo, nota: "" }]);
+    await Store().saveKV("cuentas", cs); window.SEED.cuentas = cs;
+    if (tipo === "Tarjeta sin saldo" && !window.SEED.listas.some((l) => window.FinEngine.rolDe(l) === "ingresoTarjeta")) {
+      const ls = window.SEED.listas.concat([{ grupo: "Ingreso", cat: "Ingreso " + nm, presupuesto: null, period: "Mensual", extra: null, rol: "ingresoTarjeta" }]);
+      await Store().saveKV("listas", ls); window.SEED.listas = ls;
+    }
+    await refreshAll();
   }
 
   function vPres() {
@@ -340,11 +383,13 @@
     G.forEach((g) => {
       const rows = window.SEED.listas.map((l, i) => [l, i]).filter(([l]) => l.grupo === g);
       if (!rows.length) return;
-      h += card(g === "Otro" ? "Otras" : g === "Ingreso" ? "Ingresos" : g === "Fijo" ? "Gastos fijos" : g === "Variable" ? "Gastos variables" : "Casa", `<div class="tw"><table><thead><tr><th>Categoría</th><th class="r">Presupuesto</th><th>Periodo</th><th class="r">Extra</th></tr></thead><tbody>` + rows.map(([l, i]) =>
-        `<tr><td>${esc(l.cat)}</td><td class="r"><input class="in" type="text" inputmode="decimal" data-li="${i}" data-lf="presupuesto" value="${l.presupuesto == null ? "" : String(l.presupuesto).replace(".", ",")}"></td><td><select data-li="${i}" data-lf="period"><option value=""></option>${opts(P, l.period)}</select></td><td class="r"><input class="in" type="text" inputmode="decimal" data-li="${i}" data-lf="extra" value="${l.extra == null || l.extra === "" ? "" : String(l.extra).replace(".", ",")}"></td></tr>`).join("") + "</tbody></table></div>");
+      h += card(g === "Otro" ? "Otras" : g === "Ingreso" ? "Ingresos" : g === "Fijo" ? "Gastos fijos" : g === "Variable" ? "Gastos variables" : "Casa", `<div class="tw"><table><thead><tr><th>Categoría</th><th class="r">Presupuesto</th><th>Periodo</th><th class="r">Extra</th><th></th></tr></thead><tbody>` + rows.map(([l, i]) =>
+        `<tr><td>${esc(l.cat)}</td><td class="r"><input class="in" type="text" inputmode="decimal" data-li="${i}" data-lf="presupuesto" value="${l.presupuesto == null ? "" : String(l.presupuesto).replace(".", ",")}"></td><td><select data-li="${i}" data-lf="period"><option value=""></option>${opts(P, l.period)}</select></td><td class="r"><input class="in" type="text" inputmode="decimal" data-li="${i}" data-lf="extra" value="${l.extra == null || l.extra === "" ? "" : String(l.extra).replace(".", ",")}"></td><td><button class="x" data-act="delCat" data-i="${i}" title="Borrar categoría">✕</button></td></tr>`).join("") + "</tbody></table></div>");
     });
     h += `<div class="btns" style="margin-bottom:12px"><button class="btn" data-act="savePres">Guardar presupuestos</button></div><p class="muted">«Extra» se suma solo cuando el periodo elegido es de 12 meses.</p>`;
-    h += card("Añadir categoría", `<div class="fgrid"><label>Grupo<select id="nk_grupo">${opts(["Ingreso", "Fijo", "Variable", "Casa"], "Variable")}</select></label><label>Nombre<input type="text" id="nk_nombre"></label></div><div class="btns"><button class="btn sec" data-act="addCat">Añadir categoría</button></div>`);
+    h += card("Añadir categoría", `<div class="fgrid"><label>Grupo<select id="nk_grupo">${opts(["Ingreso", "Fijo", "Variable"].concat(eng.tieneInmuebles() ? ["Casa"] : []), "Variable")}</select></label><label>Nombre<input type="text" id="nk_nombre" placeholder="Ej.: Gimnasio"></label>
+      ${eng.tieneInmuebles() ? `<label class="wide">Función especial (solo inmuebles)<select id="nk_rol"><option value="">Ninguna</option><option value="oper">Casa · gasto del inmueble</option><option value="intereses">Casa · intereses de la hipoteca</option><option value="amort">Casa · amortización de la hipoteca</option><option value="entrada">Casa · entrada / pago inicial</option><option value="compra">Casa · gasto inicial de compra</option><option value="alquiler">Ingreso · alquiler del inmueble</option></select></label>` : ""}</div>
+      <p class="muted">Fijo = gastos que se repiten (alquiler, seguros…). Variable = el resto. Puedes borrar con ✕ las categorías que no tengan movimientos.</p><div class="btns"><button class="btn sec" data-act="addCat">Añadir categoría</button></div>`);
     return h;
   }
   async function savePres() {
@@ -356,8 +401,17 @@
   async function addCat() {
     const nm = val("#nk_nombre").trim(); if (!nm) throw new Error("Escribe el nombre");
     if (window.SEED.listas.some((l) => l.cat.toLowerCase() === nm.toLowerCase())) throw new Error("Ya existe esa categoría");
-    const ls = window.SEED.listas.concat([{ grupo: val("#nk_grupo"), cat: nm, presupuesto: null, period: "Mensual", extra: null }]);
+    const grupo = val("#nk_grupo"), rol = $("#nk_rol") ? val("#nk_rol") : "";
+    if (rol === "alquiler" && grupo !== "Ingreso") throw new Error("«Alquiler del inmueble» va en el grupo Ingreso");
+    if (rol && rol !== "alquiler" && grupo !== "Casa") throw new Error("Esa función es del grupo Casa");
+    const ls = window.SEED.listas.concat([Object.assign({ grupo, cat: nm, presupuesto: null, period: "Mensual", extra: null }, rol ? { rol } : {})]);
     await Store().saveKV("listas", ls); window.SEED.listas = ls; await refreshAll();
+  }
+  async function delCat(i) {
+    const l = window.SEED.listas[i]; if (!l) return;
+    if (window.SEED.datos.some((d) => d.cat === l.cat)) throw new Error("«" + l.cat + "» tiene movimientos; no se puede borrar");
+    if (!confirm("¿Borrar la categoría «" + l.cat + "»?")) return;
+    const ls = window.SEED.listas.filter((_, k) => k !== i); await Store().saveKV("listas", ls); window.SEED.listas = ls; await refreshAll();
   }
 
   function vInvInputs() {
@@ -395,8 +449,7 @@
   }
 
   function vOtros() {
-    const h0 = window.SEED.hipoteca;
-    let h = card("Vivienda", `<div class="fgrid"><label>Precio de compra<input type="text" inputmode="decimal" id="hp_precio" value="${String(h0.precio).replace(".", ",")}"></label><label>Valor de mercado actual<input type="text" inputmode="decimal" id="hp_valor" value="${String(h0.valorMercado).replace(".", ",")}"></label><label>Renta mensual<input type="text" inputmode="decimal" id="hp_renta" value="${String(h0.renta).replace(".", ",")}"></label><label>Gastos mensuales<input type="text" inputmode="decimal" id="hp_gm" value="${String(h0.gastosMes).replace(".", ",")}"></label></div><div class="btns"><button class="btn" data-act="saveHip">Guardar vivienda</button></div><p class="muted">El cuadro de cuotas de la hipoteca (capital ${eur0(h0.capital)}, ${h0.plazo} años) es fijo; si cambia el tipo de interés, dímelo y lo recalculo.</p>`);
+    let h = "";
     h += card("Copia de seguridad (Excel)", `<p>Tus datos están en la base de datos, pero puedes sacarlos cuando quieras en el formato de tu Excel (Datos: columnas A:M, separador «;»).</p><div class="btns"><button class="btn" data-act="csv">Datos (.csv)</button><button class="btn sec" data-act="csvinv">Inv datos (.csv)</button><button class="btn sec" data-act="json">Todo (.json)</button></div>`);
     const L = window.FinLLM, hk = L && L.getKey();
     h += card("IA gratuita (Groq)", `<p>Interpreta lo que dictas usando tu histórico (modelo Llama de Groq). Si falla o no hay clave, se usa el intérprete local.</p>
@@ -407,12 +460,6 @@
     h += card("Sesión", `<div class="btns"><button class="btn danger" data-act="logout">Cerrar sesión</button></div>`);
     return h;
   }
-  async function saveHip() {
-    const f = (id) => { const n = num(val(id)); if (n == null) throw new Error("Número no válido"); return n; };
-    const hp = Object.assign({}, window.SEED.hipoteca, { precio: f("#hp_precio"), valorMercado: f("#hp_valor"), renta: f("#hp_renta"), gastosMes: f("#hp_gm") });
-    await Store().saveKV("hipoteca", hp); window.SEED.hipoteca = hp; await refreshAll();
-  }
-
   const PEND0 = [{ id: 1, dir: "cobro", quien: "Ale", concepto: "Vuelo (Interra)", importe: 80, estado: "Pendiente" }, { id: 2, dir: "cobro", quien: "Juan", concepto: "Poker", importe: 5, estado: "Pendiente" }, { id: 3, dir: "cobro", quien: "Corte Inglés", concepto: "", importe: 16, estado: "Pendiente" }, { id: 4, dir: "cobro", quien: "PwC", concepto: "Dietas Boadilla Octubre", importe: 181.38, estado: "Pendiente" }, { id: 5, dir: "cobro", quien: "Papá", concepto: "Medicamento", importe: 10.6, estado: "Pendiente" }, { id: 6, dir: "cobro", quien: "PwC", concepto: "Dietas Boadilla Noviembre", importe: 181.38, estado: "Pendiente" }];
   const PE = { edit: null };
   const getPend = () => (Array.isArray(window.SEED.pendientes) ? window.SEED.pendientes : PEND0);
@@ -439,10 +486,81 @@
     if (PE.edit != null) { const i = l.findIndex((x) => x.id === PE.edit); l[i] = Object.assign({}, l[i], o); } else l.push(Object.assign({ id: Math.max(0, ...l.map((x) => x.id)) + 1, estado: "Pendiente" }, o));
     await setPend(l); PE.edit = null; render();
   }
+  /* ================= GUÍA ================= */
+  function vGuia() {
+    const g = (t, b) => card(t, b);
+    return `<p class="muted" style="margin:0 0 10px">Todo se hace desde Inputs y Añadir. Las pestañas Inversión (Inversiones, Casa, Hipoteca) y Gastos → tarjeta aparecen solas cuando añades inversiones, inmuebles o una tarjeta sin saldo.</p>` +
+      g("1. Cuentas", `<p>En <b>Inputs → Cuentas → Añadir cuenta</b> crea cada una de tus cuentas con su <b>saldo inicial</b> (lo que tienes hoy, o el saldo con el que empieza tu historial). Tipos: <b>cuenta o efectivo</b>, <b>cuenta de inversión</b> (donde se guarda el dinero invertido) y <b>tarjeta sin saldo</b>.</p><p>El saldo de cada cuenta = saldo inicial + todos sus movimientos.</p>`) +
+      g("2. Categorías y presupuestos", `<p>En <b>Inputs → Presupuestos → Añadir categoría</b> crea las categorías que te interesen (Nómina, Alquiler, Supermercado, Ocio…). Elige su grupo: <b>Ingreso</b>, <b>Fijo</b> (gastos que se repiten) o <b>Variable</b>.</p><p>El presupuesto es opcional: pon un importe y si es <b>mensual</b>, <b>anual</b>, <b>solo año completo</b> o <b>puntual</b>. Con él verás en Gastos → Periodo cuánto llevas frente a lo previsto.</p>`) +
+      g("3. Añadir movimientos", `<p>En <b>Añadir</b> escribe o dicta (con el micrófono del teclado) siguiendo el orden de la guía: fecha, cuenta, tipo, categoría, concepto, importe. Pulsa <b>Interpretar</b>, revisa las fichas y <b>Guardar</b>.</p><p><b>Tipos</b>: Gasto (sale dinero), Ingreso (entra), Reembolso (te devuelven parte de un gasto), Traspaso (mueves dinero entre tus cuentas: son dos filas, no cuenta como gasto ni ingreso).</p><p>También puedes añadir una fila a mano con <b>+ Fila</b>. Para corregir un movimiento: Inputs → Movimientos → toca el movimiento.</p>`) +
+      g("4. Inversiones", `<p>1) Crea una <b>cuenta de inversión</b> (Inputs → Cuentas). 2) En <b>Inputs → Inversiones → Nueva inversión</b> añade cada una (fondo, acción, cripto…) y asígnala a esa cuenta.</p><p>Cada mes, en <b>Cierre de mes</b>, anota lo aportado y el <b>valor a fin de mes</b>. Un traspaso hacia la cuenta de inversión suma como aportación a la inversión que elijas. La pestaña <b>Inversión</b> aparecerá sola.</p>`) +
+      g("5. Inmuebles e hipoteca", `<p>En <b>Inputs → Inmuebles → Añadir inmueble</b> pon el nombre o calle, fecha y precio de compra, valor de mercado actual y, si la hay, la hipoteca (capital, plazo, interés y fecha de la primera cuota).</p><p>Al añadir el primero se crean categorías de casa (comunidad, IBI, intereses, amortización…) que puedes usar en tus movimientos. Con <b>varios inmuebles</b>, cada gasto o ingreso de casa te pide elegir de cuál es, y Casa e Hipoteca tienen un filtro por inmueble.</p><p>Pon el <b>valor de mercado</b> al día cuando quieras ver el patrimonio «a mercado».</p>`) +
+      g("6. Tarjeta sin saldo", `<p>Para una tarjeta de empresa (comida, transporte…) que se recarga sola: añade una cuenta de tipo <b>Tarjeta sin saldo</b>. Cada gasto con ella cuenta como gasto y, a la vez, como ingreso automático (para que no altere tu saldo). Al anotar gastos con ella se pide el <b>mes de cierre</b>, y en Gastos aparece una pestaña con lo gastado cada mes para cuadrarlo con el extracto.</p>`) +
+      g("7. Pendientes", `<p>En <b>Inputs → Pendientes</b> apunta el dinero que te deben o que debes: importe, quién y concepto. Márcalo como cobrado o pagado cuando se resuelva. No afecta a tu saldo; es solo un recordatorio.</p>`) +
+      g("8. IA gratuita (opcional)", `<p>En <b>Inputs → Otros</b> puedes poner una clave gratuita de Groq para que la IA interprete mejor lo que dictas. Crea una cuenta en console.groq.com, genera una clave (API Keys) y pégala. Se guarda solo en este dispositivo. A Groq se envía la frase y unos ejemplos de tu histórico, sin importes.</p>`) +
+      g("9. Copia de seguridad", `<p>En <b>Inputs → Otros → Copia de seguridad</b> puedes descargar tus datos (CSV o JSON). Hazlo una vez al mes y guárdalo en tu nube o correo.</p>`);
+  }
+
+  /* ================= INMUEBLES ================= */
+  const INM = { edit: null };
+  const CASA_STD = [["Casa - Entrada inicial", "entrada"], ["Casa - ITP", "compra"], ["Casa - Notaría", "compra"], ["Casa - Registro", "compra"], ["Casa - Gestoría", "compra"], ["Casa - Tasación", "compra"], ["Casa - Comisión agencia", "compra"], ["Casa - Reforma", "compra"], ["Casa - Comunidad", "oper"], ["Casa - IBI y Basuras", "oper"], ["Casa - Seguro de hogar", "oper"], ["Casa - Luz", "oper"], ["Casa - Agua", "oper"], ["Casa - Mantenimiento", "oper"], ["Casa - Gestiones", "oper"], ["Casa - Intereses", "intereses"], ["Casa - Amortización", "amort"]];
+  function inmDatos(id) { return window.SEED.datos.filter((d) => ROLES_INM.includes(eng.ROL[d.cat]) && eng.inmDe(d) === id).length; }
+  function vInm() {
+    const l = eng.inmuebles, ed = INM.edit === null ? null : INM.edit === "new" ? {} : l.find((x) => x.id === INM.edit);
+    if (!ed) {
+      let h = card("Mis inmuebles", l.length ? l.map((x) => `<div class="pitem"><div class="pt"><div><b>${esc(x.nombre)}</b><small class="sub">Compra ${fechaEs(x.compra)} · precio ${eur0(x.precio)} · valor actual ${eur0(x.valorMercado)} · ${x.hipoteca ? "hipoteca " + eur0(x.hipoteca.capital) : "sin hipoteca"}</small></div></div><div class="btns"><button class="btn sm sec" data-act="inmEdit" data-id="${x.id}">Editar</button><button class="btn sm danger" data-act="inmDel" data-id="${x.id}">Borrar</button></div></div>`).join("") : '<p class="muted">Todavía no tienes ningún inmueble. Al añadir el primero aparecerán las pestañas Casa e Hipoteca en Inversión y las categorías de casa en Presupuestos.</p>');
+      h += `<div class="btns" style="margin-bottom:12px"><button class="btn" data-act="inmEdit" data-id="new">+ Añadir inmueble</button></div>`;
+      if (l.length > 1) h += `<p class="muted">Con varios inmuebles, cada gasto o ingreso de casa pide elegir de cuál es. En Casa e Hipoteca puedes filtrar por inmueble.</p>`;
+      return h;
+    }
+    const hp = ed.hipoteca, nuevo = INM.edit === "new";
+    const v = (x) => (x == null ? "" : String(x).replace(".", ","));
+    return card(nuevo ? "Nuevo inmueble" : "Editar inmueble", `<div class="fgrid"><label class="wide">Nombre o calle<input type="text" id="im_nombre" value="${esc(ed.nombre || "")}" placeholder="Ej.: Calle Mayor 12"></label>
+      <label>Fecha de compra<input type="date" id="im_compra" value="${ed.compra || ""}"></label><label>Precio de compra (€)<input type="text" inputmode="decimal" id="im_precio" value="${v(ed.precio)}"></label>
+      <label class="wide">Valor de mercado actual (€)<input type="text" inputmode="decimal" id="im_valor" value="${v(ed.valorMercado)}"></label>
+      <label class="chk wide"><input type="checkbox" id="im_hip" ${hp || nuevo ? "checked" : ""}> Tiene hipoteca</label>
+      <label>Capital pedido (€)<input type="text" inputmode="decimal" id="im_cap" value="${hp ? v(hp.capital) : ""}"></label><label>Plazo (años)<input type="text" inputmode="decimal" id="im_plazo" value="${hp ? v(hp.plazo) : ""}"></label>
+      <label>Interés anual (%)<input type="text" inputmode="decimal" id="im_int" value="" placeholder="${hp ? "solo para recalcular" : "Ej.: 2,5"}"></label><label>Primera cuota<input type="date" id="im_ini" value=""></label>
+      ${hp ? `<label class="chk wide"><input type="checkbox" id="im_recalc"> Recalcular el cuadro de cuotas con estos datos (necesita interés y fecha de la primera cuota)</label>` : ""}</div>
+      <p class="muted">El cuadro de cuotas se calcula con cuota constante (sistema francés) y tipo fijo. Si tu hipoteca es variable, el cuadro será una aproximación.</p>
+      <div class="btns"><button class="btn" data-act="inmSave">Guardar</button><button class="btn sec" data-act="inmCancel">Cancelar</button></div>`);
+  }
+  async function inmSave() {
+    const nm = val("#im_nombre").trim(); if (!nm) throw new Error("Escribe el nombre o la calle");
+    const compra = val("#im_compra"); if (!/^\d{4}-\d{2}-\d{2}$/.test(compra)) throw new Error("Pon la fecha de compra");
+    const precio = num(val("#im_precio")), valor = num(val("#im_valor")); if (precio == null || precio < 0) throw new Error("Precio de compra no válido"); if (valor == null || valor < 0) throw new Error("Valor de mercado no válido");
+    const l = window.SEED.inmuebles.map((x) => Object.assign({}, x)), nuevo = INM.edit === "new", cur = nuevo ? null : l.find((x) => x.id === INM.edit);
+    if (l.some((x) => x.nombre.toLowerCase() === nm.toLowerCase() && (!cur || x.id !== cur.id))) throw new Error("Ya hay un inmueble con ese nombre");
+    let hip = cur ? cur.hipoteca || null : null;
+    if (!$("#im_hip").checked) hip = null;
+    else {
+      const recalc = !hip || ($("#im_recalc") && $("#im_recalc").checked);
+      if (recalc) {
+        const cap = num(val("#im_cap")), pl = num(val("#im_plazo")), it = num(val("#im_int")), ini = val("#im_ini");
+        if (cap == null || cap <= 0) throw new Error("Capital pedido no válido"); if (pl == null || pl <= 0) throw new Error("Plazo no válido"); if (it == null || it < 0) throw new Error("Interés anual no válido"); if (!/^\d{4}-\d{2}-\d{2}$/.test(ini)) throw new Error("Pon la fecha de la primera cuota");
+        hip = { capital: cap, plazo: pl, cuotas: window.FinEngine.calcCuotas(cap, it, pl, ini) };
+      }
+    }
+    const o = { nombre: nm, compra, precio, valorMercado: valor, hipoteca: hip };
+    if (cur) Object.assign(cur, o); else l.push(Object.assign({ id: Math.max(0, ...l.map((x) => x.id)) + 1 }, o));
+    await Store().saveKV("inmuebles", l); window.SEED.inmuebles = l;
+    if (!window.SEED.listas.some((x) => x.grupo === "Casa")) { // primera vez: categorías estándar de casa
+      const ex = new Set(window.SEED.listas.map((x) => x.cat.toLowerCase()));
+      const add = CASA_STD.filter(([c]) => !ex.has(c.toLowerCase())).map(([c, rol]) => ({ grupo: "Casa", cat: c, presupuesto: null, period: "Mensual", extra: null, rol })).concat(ex.has("alquiler casa") ? [] : [{ grupo: "Ingreso", cat: "Alquiler casa", presupuesto: null, period: "Mensual", extra: null, rol: "alquiler" }]);
+      const ls = window.SEED.listas.concat(add); await Store().saveKV("listas", ls); window.SEED.listas = ls;
+    }
+    INM.edit = null; await refreshAll();
+  }
+  async function inmDel(id) {
+    const n = inmDatos(id); if (n) throw new Error("Tiene " + n + " movimientos de casa asignados. Reasígnalos a otro inmueble antes de borrarlo.");
+    if (!confirm("¿Borrar este inmueble?")) return;
+    const l = window.SEED.inmuebles.filter((x) => x.id !== id); await Store().saveKV("inmuebles", l); window.SEED.inmuebles = l; await refreshAll();
+  }
+
   function vInputs() {
     const sub = S.sub.inputs || "mov";
-    return seg("sub.inputs", [["mov", "Movimientos"], ["cuentas", "Cuentas"], ["pres", "Presupuestos"], ["inv", "Inversiones"], ["pend", "Pendientes"], ["otros", "Otros"]], sub) +
-      (sub === "mov" ? vMovimientos() : sub === "cuentas" ? vCuentas() : sub === "pres" ? vPres() : sub === "inv" ? vInvInputs() : sub === "pend" ? vPend() : vOtros());
+    return seg("sub.inputs", [["mov", "Movimientos"], ["cuentas", "Cuentas"], ["pres", "Presupuestos"], ["inv", "Inversiones"], ["inm", "Inmuebles"], ["pend", "Pendientes"], ["otros", "Otros"], ["guia", "Guía"]], sub) +
+      (sub === "mov" ? vMovimientos() : sub === "cuentas" ? vCuentas() : sub === "pres" ? vPres() : sub === "inv" ? vInvInputs() : sub === "inm" ? vInm() : sub === "pend" ? vPend() : sub === "guia" ? vGuia() : vOtros());
   }
 
   /* ================= AÑADIR ================= */
@@ -457,16 +575,25 @@
       ${tras ? "" : `<label class="wide">Categoría<select data-i="${i}" data-f="cat"><option value=""></option>${opts(catList(), f.cat)}</select></label>`}
       <label class="wide">Concepto<input type="text" data-i="${i}" data-f="concepto" value="${esc(f.concepto)}"></label>
       ${tras && tipoCuenta(f.cuenta) === "Inversión" ? `<label class="wide">Inversión (aportación)<select data-i="${i}" data-f="inv"><option value="">— elige —</option><option value="-" ${f.inv === "-" ? "selected" : ""}>No es aportación</option>${window.SEED.invMeta.filter((m) => m.cuenta === f.cuenta).map((m) => `<option ${f.inv === m.nombre ? "selected" : ""}>${esc(m.nombre)}</option>`).join("")}</select></label>` : ""}
-      ${f.cuenta === "Cobee" ? `<label>Mes Cobee<input type="month" data-i="${i}" data-f="mesCobee" value="${f.mesCobee || ""}"></label>` : ""}
+      ${esTarj(f.cuenta) ? `<label>Mes ${esc(tarjNombre())}<input type="month" data-i="${i}" data-f="mesCobee" value="${f.mesCobee || ""}"></label>` : ""}
+      ${needsInm(f.cat) ? `<label class="wide">Inmueble${f.inmueble ? "" : " (elige)"}<select data-i="${i}" data-f="inmueble"><option value=""${f.inmueble ? "" : " selected"}>— elige —</option>${eng.inmuebles.map((x) => `<option value="${x.id}" ${Number(f.inmueble) === x.id ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select></label>` : ""}
       ${f.tipo === "Reembolso" ? (f.vincLocal != null ? `<label>Vinculado a<input type="text" value="fila ${f.vincLocal + 1} de esta lista" disabled></label>` : `<label>Vinculado a (ID)<input type="text" inputmode="numeric" data-i="${i}" data-f="vinc" value="${f.vinc ?? ""}"></label>`) : ""}
       <label>Revisar<select data-i="${i}" data-f="revisar"><option value=""></option><option ${f.revisar === "Sí" ? "selected" : ""}>Sí</option></select></label></div>
       ${f.grupoKey ? `<p class="muted">Traspaso: las dos filas comparten el mismo grupo (se asigna al guardar).</p>` : ""}${f._nota ? `<p class="muted">⚑ ${esc(f._nota)}</p>` : ""}</div>`;
   }
+  function ejemplosAnadir() {
+    const cs = window.SEED.cuentas.filter((c) => c.tipo === "Banco" && c.cuenta !== "(ajuste)"), c1 = (cs[0] || {}).cuenta || "mi cuenta";
+    const cat = (window.SEED.listas.find((l) => l.grupo === "Variable") || {}).cat || "ocio";
+    const inv = window.SEED.cuentas.find((c) => c.tipo === "Inversión");
+    const trasp = inv ? `Fecha hoy, tipo traspaso, origen ${c1}, destino ${inv.cuenta}, importe 100, concepto aportación mensual` : `Fecha hoy, tipo traspaso, origen ${c1}, destino ${(cs[1] || {}).cuenta || "otra cuenta"}, importe 100, concepto ahorro mensual`;
+    return { c1, cat, trasp, ej: `Fecha ayer, cuenta ${c1}, tipo gasto, categoría ${cat.toLowerCase()}, concepto Entradas cine, importe 12,50`, cuentas: cs.slice(0, 3).map((c) => c.cuenta).join(", ") + (tarjetas().length ? ", " + tarjetas()[0] : "") };
+  }
   function vAnadir() {
+    const E = ejemplosAnadir();
     let h = card("Qué decir, en este orden", `<ol class="guia">
-      <li><b>Fecha</b> — hoy, ayer, «16 de diciembre de 2026» (si no dices nada, hoy)</li><li><b>Cuenta</b> — Imagin, Trade Republic, Cobee, Revolut…</li><li><b>Tipo</b> — gasto, ingreso, reembolso o traspaso</li><li><b>Categoría</b> — la de tu lista (supermercado, restaurantes, luz…)</li><li><b>Concepto</b> — 2 a 4 palabras: «Mercadona», «cena con Ane»</li><li><b>Importe</b> — «45,30»; para restar di «menos 9,30»</li><li><b>Mes Cobee</b> — solo con Cobee: «mes Cobee diciembre» (si no, el de la fecha)</li></ol>
-      <p class="muted">Ejemplo: <i>«Fecha ayer, cuenta Imagin, tipo gasto, categoría supermercado, concepto Mercadona, importe 45,30».</i></p>
-      <p class="muted">Traspaso o aportación: <i>«Fecha 16 de diciembre de 2026, tipo traspaso, origen Trade Republic, destino Trade Republic Inversiones, importe 100, concepto inversión S&amp;P 500»</i>.</p>
+      <li><b>Fecha</b> — hoy, ayer, «16 de diciembre de 2026» (si no dices nada, hoy)</li><li><b>Cuenta</b> — ${esc(E.cuentas || "la de tu lista")}…</li><li><b>Tipo</b> — gasto, ingreso, reembolso o traspaso</li><li><b>Categoría</b> — la de tu lista (${esc(E.cat)}…)</li><li><b>Concepto</b> — 2 a 4 palabras: «Entradas cine», «Gasolina»</li><li><b>Importe</b> — «45,30»; para restar di «menos 9,30»</li>${tarjetas().length ? `<li><b>Mes ${esc(tarjNombre())}</b> — solo con esa tarjeta: «mes ${esc(tarjNombre())} diciembre» (si no, el de la fecha)</li>` : ""}${eng.inmuebles.length > 1 ? `<li><b>Inmueble</b> — en gastos de casa: «inmueble ${esc(eng.inmuebles[0].nombre)}»</li>` : ""}</ol>
+      <p class="muted">Ejemplo: <i>«${esc(E.ej)}»</i>.</p>
+      <p class="muted">Traspaso o aportación: <i>«${esc(E.trasp)}»</i>.</p>
       <p class="muted">Di la palabra clave antes de cada dato; no hace falta decirlos todos. También entiendo frases libres y varios movimientos seguidos. El cuadro para dictar está fijo abajo, para que puedas leer esto mientras dictas.</p>`);
     const r = A.res; let nf = 0, nv = 0;
     if (r) {
@@ -477,14 +604,14 @@
       h += r.filas.map(fichaRow).join("");
     }
     h += card("Grabar audio", `<p class="muted">Usa el micrófono del teclado del iPhone para dictar. ${window.FinLLM && window.FinLLM.getKey() && window.FinLLM.iaOn() ? "La IA (✦) interpreta la frase con tu histórico." : "Puedes activar la IA gratuita en Inputs → Otros."}</p>`);
-    h += `<div class="dictbar"><textarea id="a_txt" rows="2" placeholder="Dicta o escribe: fecha ayer, cuenta Imagin, tipo gasto, categoría supermercado, concepto Mercadona, importe 45,30">${esc(A.texto)}</textarea>
+    h += `<div class="dictbar"><textarea id="a_txt" rows="2" placeholder="Dicta o escribe: ${esc(E.ej.charAt(0).toLowerCase() + E.ej.slice(1))}">${esc(A.texto)}</textarea>
       <div class="btns"><button class="btn" data-act="aInterp">Interpretar${iaLbl()}</button><button class="btn sec" data-act="aManual">+ Fila</button>${r && (nf || nv) ? `<button class="btn ok" data-act="aSave">Guardar ${nf ? nf + " fila" + (nf > 1 ? "s" : "") : ""}${nv ? (nf ? " + " : "") + "inversión" : ""}</button><button class="btn sec" data-act="aClear">Descartar</button>` : ""}</div></div>`;
     return h;
   }
   function iaLbl() { const L = window.FinLLM; return L && L.getKey() && L.iaOn() ? " ✦ IA" : ""; }
   async function aInterp() {
     A.texto = val("#a_txt");
-    const ctx = { hoy: today, datos: window.SEED.datos, cuentas: window.SEED.cuentas, listas: window.SEED.listas, invMeta: window.SEED.invMeta };
+    const ctx = { hoy: today, datos: window.SEED.datos, cuentas: window.SEED.cuentas, listas: window.SEED.listas, invMeta: window.SEED.invMeta, inmuebles: eng.inmuebles };
     let rs = null; const L = window.FinLLM;
     if (L && L.getKey() && L.iaOn() && A.texto.trim()) {
       const btn = $('[data-act="aInterp"]'); if (btn) { btn.disabled = true; btn.textContent = "Interpretando…"; }
@@ -492,14 +619,15 @@
       catch (e) { console.error(e); toast("IA no disponible (" + (e.message || e) + "). Uso el intérprete local.", true); rs = null; }
     }
     if (!rs) rs = window.FinParser.interpretar(A.texto, ctx);
+    if (eng.inmuebles.length > 1) { const n = window.FinParser.norm(A.texto), hit = eng.inmuebles.filter((x) => n.includes(window.FinParser.norm(x.nombre))); if (hit.length === 1) rs.filas.forEach((f) => { if (needsInm(f.cat) && !f.inmueble) f.inmueble = hit[0].id; }); }
     A.res = rs; render(); setTimeout(() => { const el = $("#resultados"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
   }
   async function aSave() {
     const r = A.res, S0 = window.SEED; if (!r) return;
-    for (const f of r.filas) { if (!/^\d{4}-\d{2}-\d{2}$/.test(f.fecha)) throw new Error("Fecha no válida"); if (!isFinite(f.importe) || f.importe === 0) throw new Error("Importe no válido"); if (!f.cuenta) throw new Error("Falta la cuenta"); if (f.tipo !== "Traspaso" && !f.cat) throw new Error("Falta la categoría en «" + f.concepto + "»"); if (f.cuenta === "Cobee" && !f.mesCobee) throw new Error("Falta Mes Cobee"); if (f.tipo === "Traspaso" && tipoCuenta(f.cuenta) === "Inversión" && !f.inv) throw new Error("Elige la inversión del traspaso a " + f.cuenta + " (o «No es aportación»)"); }
+    for (const f of r.filas) { if (!/^\d{4}-\d{2}-\d{2}$/.test(f.fecha)) throw new Error("Fecha no válida"); if (!isFinite(f.importe) || f.importe === 0) throw new Error("Importe no válido"); if (!f.cuenta) throw new Error("Falta la cuenta"); if (f.tipo !== "Traspaso" && !f.cat) throw new Error("Falta la categoría en «" + f.concepto + "»"); if (esTarj(f.cuenta) && !f.mesCobee) throw new Error("Falta el mes de cierre de la tarjeta");  if (needsInm(f.cat) && !f.inmueble) throw new Error("Elige el inmueble en «" + f.concepto + "»"); if (f.tipo === "Traspaso" && tipoCuenta(f.cuenta) === "Inversión" && !f.inv) throw new Error("Elige la inversión del traspaso a " + f.cuenta + " (o «No es aportación»)"); }
     let nid = Math.max(0, ...S0.datos.map((d) => d.id)) + 1, ng = Math.max(0, ...S0.datos.map((d) => d.grupo || 0)) + 1; const gm = {}, ids = r.filas.map(() => nid++);
     const rows = r.filas.map((f, i) => { if (f.grupoKey && !gm[f.grupoKey]) gm[f.grupoKey] = ng++;
-      return { id: ids[i], fecha: f.fecha, mesCobee: f.cuenta === "Cobee" ? f.mesCobee : "", cuenta: f.cuenta, tipo: f.tipo, cat: f.tipo === "Traspaso" ? "" : f.cat, concepto: f.concepto.trim(), importe: f.importe, vinc: f.vincLocal != null ? ids[f.vincLocal] : (f.vinc || null), grupo: f.grupoKey ? gm[f.grupoKey] : null, revisar: f.revisar || "", filaOrig: null, catAnt: "" }; });
+      return { id: ids[i], fecha: f.fecha, mesCobee: esTarj(f.cuenta) ? f.mesCobee : "", cuenta: f.cuenta, tipo: f.tipo, cat: f.tipo === "Traspaso" ? "" : f.cat, concepto: f.concepto.trim(), importe: f.importe, vinc: f.vincLocal != null ? ids[f.vincLocal] : (f.vinc || null), grupo: f.grupoKey ? gm[f.grupoKey] : null, revisar: f.revisar || "", filaOrig: null, catAnt: "", inmueble: needsInm(f.cat) ? Number(f.inmueble) : undefined }; });
     if (rows.length) { await Store().insertDatos(rows); rows.forEach((x) => S0.datos.push(x)); }
     const apN = derivaAport(r.filas);
     if (apN.length) { const ap = S0.invAport.map((a) => Object.assign({}, a)); apN.forEach((n) => { const e = ap.find((a) => a.inv === n.inv && a.mes === n.mes); if (e) e.importe = Math.round((e.importe + n.importe) * 100) / 100; else ap.push(Object.assign({}, n)); }); await Store().saveKV("invAport", ap); S0.invAport = ap; }
@@ -508,9 +636,10 @@
   }
 
   /* ================= render ================= */
-  const TABS = [["saldo", "Saldo", "◎", vSaldo], ["gastos", "Gastos", "▥", vGastos], ["inv", "Inversión", "↗", vInv], ["inputs", "Inputs", "⚙", vInputs], ["anadir", "Añadir", "＋", vAnadir]];
+  const TABS_ALL = [["saldo", "Saldo", "◎", vSaldo], ["gastos", "Gastos", "▥", vGastos], ["inv", "Inversión", "↗", vInv], ["inputs", "Inputs", "⚙", vInputs], ["anadir", "Añadir", "＋", vAnadir]];
+  const tabsVis = () => TABS_ALL.filter((t) => t[0] !== "inv" || eng.tieneInversiones() || eng.tieneInmuebles());
   function render() {
-    const t = TABS.find((x) => x[0] === S.tab) || TABS[0]; jobs.length = 0;
+    const TABS = tabsVis(), t = TABS.find((x) => x[0] === S.tab) || TABS[0]; jobs.length = 0;
     const sc = window.scrollY; if (!S.sub) S.sub = {};
     $("#view").innerHTML = `<h1>${t[1] === "Gastos" ? "Ingresos y gastos" : t[1] === "Inv" ? "Inversiones" : t[1]}</h1>` + t[3]();
     $("#tabs").innerHTML = TABS.map((x) => `<button data-tab="${x[0]}" class="${x[0] === S.tab ? "on" : ""}"><span>${x[2]}</span>${x[1]}</button>`).join("");
@@ -544,7 +673,12 @@
     else if (a === "peEdit") { PE.edit = Number(b.dataset.id); render(); window.scrollTo(0, 0); }
     else if (a === "peDone") guard(async () => { const id = Number(b.dataset.id); await setPend(getPend().map((x) => (x.id === id ? Object.assign({}, x, { estado: x.estado === "Pendiente" ? "Hecho" : "Pendiente" }) : x))); render(); });
     else if (a === "peDel") { if (confirm("¿Borrar este pendiente?")) guard(async () => { const id = Number(b.dataset.id); await setPend(getPend().filter((x) => x.id !== id)); render(); }); }
-    else if (a === "saveHip") guard(saveHip, "Guardado");
+    else if (a === "goto") { S.tab = b.dataset.tab; if (b.dataset.sub) S.sub.inputs = b.dataset.sub; render(); window.scrollTo(0, 0); }
+    else if (a === "delCat") guard(() => delCat(Number(b.dataset.i)));
+    else if (a === "inmEdit") { INM.edit = b.dataset.id === "new" ? "new" : Number(b.dataset.id); render(); window.scrollTo(0, 0); }
+    else if (a === "inmCancel") { INM.edit = null; render(); }
+    else if (a === "inmSave") guard(inmSave, "Guardado");
+    else if (a === "inmDel") guard(() => inmDel(Number(b.dataset.id)));
     else if (a === "iaSave") guard(async () => { const k = val("#ia_key"); if (k) window.FinLLM.setKey(k); window.FinLLM.setModel(val("#ia_model")); window.FinLLM.setIaOn(val("#ia_on") !== "0"); render(); }, "Guardado");
     else if (a === "iaDel") { window.FinLLM.setKey(""); render(); toast("Clave borrada"); }
     else if (a === "iaTest") guard(async () => { const k = val("#ia_key"); if (k) window.FinLLM.setKey(k); window.FinLLM.setModel(val("#ia_model")); toast("Probando…"); const m = await window.FinLLM.probar(); toast("Groq responde ✓ (modelo " + m + ")"); });
@@ -566,7 +700,7 @@
     if (el.dataset && el.dataset.f !== undefined && el.dataset.i !== undefined && A.res) {
       const f = A.res.filas[Number(el.dataset.i)], k = el.dataset.f; if (!f) return;
       if (k === "importe") { const n = num(el.value); f[k] = n == null ? 0 : n; if (n == null && el.value.trim()) toast("Importe no válido", true); } else if (k === "vinc") f[k] = num(el.value); else f[k] = el.value;
-      if (k === "tipo" || k === "cuenta") { if (k === "tipo" && f.tipo === "Gasto" && f.importe > 0) f.importe = -f.importe; render(); }
+      if (k === "tipo" || k === "cuenta" || k === "cat") { if (k === "tipo" && f.tipo === "Gasto" && f.importe > 0) f.importe = -f.importe; render(); }
       return;
     }
     if (el.dataset && el.dataset.mf) { const k2 = el.dataset.mf; S.mf[k2] = el.type === "checkbox" ? el.checked : el.value; S.mf.n = 40; render(); return; }
@@ -580,7 +714,7 @@
   });
   let lastW = window.innerWidth;
   window.addEventListener("resize", () => { clearTimeout(window.__rz); window.__rz = setTimeout(() => { const ae = document.activeElement; if (window.innerWidth !== lastW && !(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName))) { lastW = window.innerWidth; render(); } }, 250); });
-  window.__fin = { get eng() { return eng; }, S, render, A, ES };
+  window.__fin = { get eng() { return eng; }, S, render, A, ES, refresh: refreshAll };
   render();
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();

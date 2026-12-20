@@ -27,11 +27,11 @@
   }
 
   const toApp = (r) => ({ id: Number(r.id), fecha: r.fecha, mesCobee: r.mes_cobee || "", cuenta: r.cuenta, tipo: r.tipo, cat: r.categoria || "", concepto: r.concepto || "", importe: Number(r.importe),
-    vinc: r.vinculado == null ? null : Number(r.vinculado), grupo: r.grupo == null ? null : Number(r.grupo), revisar: r.revisar || "", filaOrig: r.fila_original == null ? null : Number(r.fila_original), catAnt: r.cat_anterior || "" });
-  const toDb = (d) => ({ id: d.id, fecha: d.fecha, mes_cobee: d.mesCobee || "", cuenta: d.cuenta, tipo: d.tipo, categoria: d.cat || "", concepto: d.concepto || "", importe: d.importe,
-    vinculado: d.vinc == null ? null : d.vinc, grupo: d.grupo == null ? null : d.grupo, revisar: d.revisar || "", fila_original: d.filaOrig == null ? null : d.filaOrig, cat_anterior: d.catAnt || "" });
+    vinc: r.vinculado == null ? null : Number(r.vinculado), grupo: r.grupo == null ? null : Number(r.grupo), revisar: r.revisar || "", filaOrig: r.fila_original == null ? null : Number(r.fila_original), catAnt: r.cat_anterior || "", inmueble: r.inmueble == null ? null : Number(r.inmueble) });
+  const toDb = (d) => Object.assign({ id: d.id, fecha: d.fecha, mes_cobee: d.mesCobee || "", cuenta: d.cuenta, tipo: d.tipo, categoria: d.cat || "", concepto: d.concepto || "", importe: d.importe,
+    vinculado: d.vinc == null ? null : d.vinc, grupo: d.grupo == null ? null : d.grupo, revisar: d.revisar || "", fila_original: d.filaOrig == null ? null : d.filaOrig, cat_anterior: d.catAnt || "" }, d.inmueble ? { inmueble: d.inmueble } : {});
 
-  const KV = ["cuentas", "listas", "fianza", "invMeta", "invAport", "invValor", "hipoteca", "pendientes"];
+  const KV = ["cuentas", "listas", "fianza", "invMeta", "invAport", "invValor", "hipoteca", "pendientes", "inmuebles"];
   async function loadAll() {
     const datos = []; const PAGE = 1000;
     for (let off = 0; ; off += PAGE) {
@@ -49,7 +49,7 @@
   const deleteDatos = (ids) => api(`datos?id=in.(${ids.join(",")})`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
   async function importSeed(seed, progress) {
     for (let i = 0; i < seed.datos.length; i += 500) { await insertDatos(seed.datos.slice(i, i + 500)); progress && progress(Math.min(i + 500, seed.datos.length), seed.datos.length); }
-    for (const k of KV) await saveKV(k, seed[k]);
+    for (const k of KV) if (seed[k] !== undefined) await saveKV(k, seed[k]);
   }
   root.FinStore = { signIn, signOut, hasSession, refresh, loadAll, saveKV, insertDatos, updateDato, deleteDatos, importSeed, KV };
 })(window);
