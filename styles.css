@@ -73,3 +73,5 @@ body.anadir main{padding-bottom:calc(86px + 150px + env(safe-area-inset-bottom))
 .seg::-webkit-scrollbar{display:none}
 
 .pitem{border-top:1px solid var(--ln);padding:8px 0}.pitem:first-of-type{border-top:0}.pt{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}.pt .sub{display:block}.pitem .btns{margin-top:6px}.btn.sm{padding:6px 10px;font-size:13px}.pitem.hecho{opacity:.55}
+
+.filebtn{display:inline-block;cursor:pointer}

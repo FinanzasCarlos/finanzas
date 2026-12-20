@@ -2,7 +2,7 @@
 (function () {
   const $ = (s) => document.querySelector(s), S = window.FinStore;
   const load = (src) => new Promise((ok, ko) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = ko; document.body.appendChild(s); });
-  const show = (id) => { $("#lock").style.display = "flex"; [["sLoad", "#sLoad"], ["sLogin", "#loginForm"], ["sImport", "#importForm"]].forEach(([x, sel]) => { $(sel).style.display = x === id ? "flex" : "none"; }); };
+  const show = (id) => { $("#lock").style.display = "flex"; [["sLoad", "#sLoad"], ["sLogin", "#loginForm"], ["sImport", "#importForm"], ["sInstall", "#installBox"]].forEach(([x, sel]) => { $(sel).style.display = x === id ? "flex" : "none"; }); };
   let seedDb = null;
 
   async function start(seed) {
@@ -35,5 +35,15 @@
       m.textContent = "Importado. Abriendo…"; await start(seed);
     } catch (err) { m.textContent = "Error: " + err.message; }
   });
-  if (S.hasSession()) cargar(); else show("sLogin");
+  const LOCAL = window.FIN_CONFIG && window.FIN_CONFIG.mode === "local";
+  async function iniciarLocal() {
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const standalone = navigator.standalone === true || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+    let skip = false; try { skip = sessionStorage.getItem("fin_skip_install") === "1"; } catch (e) { /* */ }
+    if (ios && !standalone && !skip) { show("sInstall"); $("#skipInstall").onclick = () => { try { sessionStorage.setItem("fin_skip_install", "1"); } catch (e) { /* */ } iniciarLocal(); }; return; }
+    show("sLoad"); $("#loadMsg").textContent = "Cargando…";
+    try { S.persistir(); await start(await S.loadAll()); }
+    catch (e) { $("#loadMsg").innerHTML = "No se pudieron cargar los datos: " + String(e.message).replace(/</g, "&lt;") + '<br><button class="btn" onclick="location.reload()">Reintentar</button>'; }
+  }
+  if (LOCAL) iniciarLocal(); else if (S.hasSession()) cargar(); else show("sLogin");
 })();

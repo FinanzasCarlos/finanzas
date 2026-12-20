@@ -5,6 +5,8 @@
   const C = window.FinCharts, { eur, eur0, pct, lblYm, esc } = C;
   let eng, first, last, years, LY, LM;
   const today = new Date().toISOString().slice(0, 10);
+  const LOCAL = !!(window.FIN_CONFIG && window.FIN_CONFIG.mode === "local");
+  const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   function calc() {
     eng = new Engine(window.SEED); first = eng.primerMes(); last = eng.ultimoMes();
     years = []; for (let y = Number(first.slice(0, 4)); y <= Number(last.slice(0, 4)); y++) years.push(y);
@@ -51,6 +53,7 @@
     const patr = coste ? sp.coste : sp.opcion2;
     let h = "";
     if (!window.SEED.datos.length) h += card("Bienvenido: empieza aquí", `<ol class="guia"><li><b>Cuentas</b> — crea tus cuentas con su saldo inicial.</li><li><b>Categorías</b> — en Presupuestos, crea las categorías de ingresos y gastos que te interesen.</li><li><b>Movimientos</b> — en Añadir, escribe o dicta lo que gastes, o importa tu histórico.</li></ol><div class="btns"><button class="btn" data-act="goto" data-tab="inputs" data-sub="cuentas">Crear cuentas</button><button class="btn sec" data-act="goto" data-tab="inputs" data-sub="guia">Ver la guía completa</button></div>`);
+    if (LOCAL && window.SEED.datos.length >= 10) { const lb = Number(lsGet("fin_last_backup") || 0), dias = lb ? Math.floor((Date.now() - lb) / 86400000) : null; if (dias === null || dias > 30) h += `<div class="warn">⚠ ${dias === null ? "Todavía no has hecho ninguna copia de seguridad." : "Hace " + dias + " días que no haces una copia de seguridad."} Tus datos solo están en este móvil. <button class="btn sm" data-act="json">Descargar copia ahora</button></div>`; }
     h += `<div class="filters"><label>Mes ${mInput("saldoMes", S.saldoMes)}</label><button class="chipb ${S.saldoHoy ? "on" : ""}" data-act="saldoHoy">Hoy</button></div><p class="muted" style="margin:-6px 4px 10px">Datos a ${fechaEs(hasta)}</p>`;
     const kp = [kpi("Saldo actual", eur0(sp.saldo))];
     if (hi) kp.push(kpi("Saldo actualizado", eur0(sp.actualizado), "", "con plusvalías de inversiones"));
@@ -256,6 +259,7 @@
 
   /* ================= utilidades de edición ================= */
   function download(name, text, type) {
+    try { localStorage.setItem("fin_last_backup", String(Date.now())); } catch (e) { /* */ }
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: type || "text/csv;charset=utf-8" })); a.download = name; document.body.appendChild(a); a.click(); a.remove();
   }
   const csvEsc = (v) => { v = v == null ? "" : String(v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
@@ -457,7 +461,8 @@
       <label>Modelo (opcional)<input type="text" id="ia_model" value="${esc(L ? L.getModel() : "")}" placeholder="automático"></label><label>Usar IA<select id="ia_on"><option value="1" ${L && L.iaOn() ? "selected" : ""}>Sí</option><option value="0" ${L && !L.iaOn() ? "selected" : ""}>No</option></select></label></div>
       <div class="btns"><button class="btn" data-act="iaSave">Guardar</button><button class="btn sec" data-act="iaTest">Probar</button>${hk ? '<button class="btn danger" data-act="iaDel">Borrar clave</button>' : ""}</div>
       <p class="muted"><b>Privacidad:</b> la clave se guarda solo en este dispositivo (nunca en la base de datos). A Groq se envía la frase que dictas y ~15 movimientos parecidos de tu histórico (concepto, cuenta, categoría, fecha) sin importes; solo si hablas de un reembolso se añaden hasta 6 gastos candidatos con su importe. Groq indica que por defecto no conserva las peticiones, aunque puede guardar registros hasta 30 días; no está claro si las usa para entrenar (puedes desactivar el registro en Groq → Data Controls). Si no quieres que salgan estos datos, pon «Usar IA: No».</p>`);
-    h += card("Sesión", `<div class="btns"><button class="btn danger" data-act="logout">Cerrar sesión</button></div>`);
+    if (LOCAL) h += card("Mis datos en este móvil", `<p>Tus datos se guardan solo en este dispositivo. Para pasarlos a otro móvil, o por seguridad, descarga una copia (JSON) y luego impórtala donde quieras.</p><div class="btns"><label class="btn sec filebtn">Importar copia (.json)<input type="file" id="imp_file" accept=".json,application/json" hidden></label><button class="btn danger" data-act="wipe">Borrar todos mis datos</button></div><p class="muted">Importar sustituye todo lo que hay ahora en este móvil.</p>`);
+    else h += card("Sesión", `<div class="btns"><button class="btn danger" data-act="logout">Cerrar sesión</button></div>`);
     return h;
   }
   const PEND0 = [{ id: 1, dir: "cobro", quien: "Ale", concepto: "Vuelo (Interra)", importe: 80, estado: "Pendiente" }, { id: 2, dir: "cobro", quien: "Juan", concepto: "Poker", importe: 5, estado: "Pendiente" }, { id: 3, dir: "cobro", quien: "Corte Inglés", concepto: "", importe: 16, estado: "Pendiente" }, { id: 4, dir: "cobro", quien: "PwC", concepto: "Dietas Boadilla Octubre", importe: 181.38, estado: "Pendiente" }, { id: 5, dir: "cobro", quien: "Papá", concepto: "Medicamento", importe: 10.6, estado: "Pendiente" }, { id: 6, dir: "cobro", quien: "PwC", concepto: "Dietas Boadilla Noviembre", importe: 181.38, estado: "Pendiente" }];
@@ -489,7 +494,8 @@
   /* ================= GUÍA ================= */
   function vGuia() {
     const g = (t, b) => card(t, b);
-    return `<p class="muted" style="margin:0 0 10px">Todo se hace desde Inputs y Añadir. Las pestañas Inversión (Inversiones, Casa, Hipoteca) y Gastos → tarjeta aparecen solas cuando añades inversiones, inmuebles o una tarjeta sin saldo.</p>` +
+    const loc = LOCAL ? g("Dónde se guardan tus datos", `<p>Tus datos están <b>solo en este móvil</b>, dentro de la app instalada. Nadie más los ve, ni siquiera quien te ha pasado la app.</p><p>Por eso: <b>usa siempre la app desde su icono</b>, no borres el icono y <b>haz una copia al mes</b> (Inputs → Otros → Copia de seguridad → Todo .json). Si cambias de móvil, importa esa copia en Inputs → Otros → Mis datos.</p>`) : "";
+    return loc + `<p class="muted" style="margin:0 0 10px">Todo se hace desde Inputs y Añadir. Las pestañas Inversión (Inversiones, Casa, Hipoteca) y Gastos → tarjeta aparecen solas cuando añades inversiones, inmuebles o una tarjeta sin saldo.</p>` +
       g("1. Cuentas", `<p>En <b>Inputs → Cuentas → Añadir cuenta</b> crea cada una de tus cuentas con su <b>saldo inicial</b> (lo que tienes hoy, o el saldo con el que empieza tu historial). Tipos: <b>cuenta o efectivo</b>, <b>cuenta de inversión</b> (donde se guarda el dinero invertido) y <b>tarjeta sin saldo</b>.</p><p>El saldo de cada cuenta = saldo inicial + todos sus movimientos.</p>`) +
       g("2. Categorías y presupuestos", `<p>En <b>Inputs → Presupuestos → Añadir categoría</b> crea las categorías que te interesen (Nómina, Alquiler, Supermercado, Ocio…). Elige su grupo: <b>Ingreso</b>, <b>Fijo</b> (gastos que se repiten) o <b>Variable</b>.</p><p>El presupuesto es opcional: pon un importe y si es <b>mensual</b>, <b>anual</b>, <b>solo año completo</b> o <b>puntual</b>. Con él verás en Gastos → Periodo cuánto llevas frente a lo previsto.</p>`) +
       g("3. Añadir movimientos", `<p>En <b>Añadir</b> escribe o dicta (con el micrófono del teclado) siguiendo el orden de la guía: fecha, cuenta, tipo, categoría, concepto, importe. Pulsa <b>Interpretar</b>, revisa las fichas y <b>Guardar</b>.</p><p><b>Tipos</b>: Gasto (sale dinero), Ingreso (entra), Reembolso (te devuelven parte de un gasto), Traspaso (mueves dinero entre tus cuentas: son dos filas, no cuenta como gasto ni ingreso).</p><p>También puedes añadir una fila a mano con <b>+ Fila</b>. Para corregir un movimiento: Inputs → Movimientos → toca el movimiento.</p>`) +
@@ -661,6 +667,7 @@
     const a = b.dataset.act;
     if (a === "csv") exportDatos(); else if (a === "csvinv") exportInv();
     else if (a === "json") download("finanzas_backup.json", JSON.stringify(window.SEED), "application/json");
+    else if (a === "wipe") guard(async () => { if (prompt("Se borrarán TODOS tus datos de este móvil. Si estás seguro, escribe BORRAR") !== "BORRAR") return; await Store().wipe(); try { ["fin_state", "fin_last_backup", "fin_groq_key", "fin_ia_on", "fin_groq_model"].forEach((k) => localStorage.removeItem(k)); } catch (e) { /* */ } location.reload(); });
     else if (a === "logout") { if (confirm("¿Cerrar sesión?")) { Store().signOut(); location.reload(); } }
     else if (a === "editMov") { ES.editId = Number(b.dataset.id); render(); window.scrollTo(0, 0); }
     else if (a === "cancelMov") { ES.editId = null; render(); }
@@ -697,6 +704,16 @@
   document.addEventListener("input", (e) => { if (e.target.id === "a_txt") A.texto = e.target.value; });
   document.addEventListener("change", (e) => {
     const el = e.target;
+    if (el.id === "imp_file" && el.files && el.files[0]) {
+      const fr = new FileReader();
+      fr.onload = () => guard(async () => {
+        let o; try { o = JSON.parse(fr.result); } catch (x) { throw new Error("El archivo no es una copia válida"); }
+        if (!o || !Array.isArray(o.datos) || !Array.isArray(o.cuentas)) throw new Error("El archivo no parece una copia de esta app");
+        if (!confirm("Se sustituirán todos los datos de este móvil por los de la copia (" + o.datos.length + " movimientos). ¿Continuar?")) return;
+        await Store().wipe(); await Store().importSeed(o); location.reload();
+      });
+      fr.readAsText(el.files[0]); el.value = ""; return;
+    }
     if (el.dataset && el.dataset.f !== undefined && el.dataset.i !== undefined && A.res) {
       const f = A.res.filas[Number(el.dataset.i)], k = el.dataset.f; if (!f) return;
       if (k === "importe") { const n = num(el.value); f[k] = n == null ? 0 : n; if (n == null && el.value.trim()) toast("Importe no válido", true); } else if (k === "vinc") f[k] = num(el.value); else f[k] = el.value;
