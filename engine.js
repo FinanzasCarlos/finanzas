@@ -161,18 +161,25 @@
     const saldo = r2(saldoCuentas + saldoInv), actualizado = r2(tot(bancos, "actualizado") + tot(invs, "actualizado"));
     const entrada = this.gastoCat(this.ENTRADA, "0000-01-01", hasta);
     const amort = this.gastoCat(this.AMORT, "0000-01-01", hasta);
+    /* Coste de la vivienda: lo registrado como entrada + amortización de cada inmueble; si no hay movimientos, lo pagado según su ficha (precio − capital pendiente). */
+    let casaCoste = 0;
+    if (!this.inmuebles.length) casaCoste = entrada + amort;
+    for (const x of this.inmuebles) {
+      const mv = this.gastoCat(this.ENTRADA.concat(this.AMORT), "0000-01-01", hasta, x.id);
+      casaCoste += mv > 0.005 ? mv : (hasta >= x.compra ? (x.precio || 0) - this.capitalPendiente(hasta, x.id) : 0);
+    }
     const valor = this.valorVivienda(hasta), capital = this.capitalPendiente(hasta);
     return {
       bancos, invs, saldoCuentas, saldoInv, saldo, actualizado, plusvalia: r2(actualizado - saldo),
-      casa: { entrada: r2(entrada), amort: r2(amort), valor, capital: r2(capital), equity: r2(valor - capital) },
-      opcion1: r2(actualizado + entrada + amort), coste: r2(saldo + entrada + amort), opcion2: r2(actualizado + valor - capital),
+      casa: { entrada: r2(entrada), amort: r2(amort), coste: r2(casaCoste), valor, capital: r2(capital), equity: r2(valor - capital) },
+      opcion1: r2(actualizado + casaCoste), coste: r2(saldo + casaCoste), opcion2: r2(actualizado + valor - capital),
       liquido: tot(bancos, "saldo"), invertido: tot(invs, "actualizado"),
     };
   };
   P.serieSaldo = function (desdeYm, hastaYm) {
     return monthsBetween(desdeYm, hastaYm).map((ym) => {
       const sp = this.saldoPatrimonio(eomYm(ym));
-      return { ym, saldo: sp.saldo, actualizado: sp.actualizado, opcion1: sp.opcion1, coste: sp.coste, opcion2: sp.opcion2, liquido: sp.liquido, invertido: sp.invertido, casa: sp.casa.entrada + sp.casa.amort };
+      return { ym, saldo: sp.saldo, actualizado: sp.actualizado, opcion1: sp.opcion1, coste: sp.coste, opcion2: sp.opcion2, liquido: sp.liquido, invertido: sp.invertido, casa: sp.casa.coste };
     });
   };
 
@@ -190,15 +197,24 @@
   };
 
   /* ---------- Ingresos y gastos del periodo ---------- */
+  /* Gastos de casa del periodo, de todos los inmuebles o de uno (inm). El presupuesto de cada categoría es por inmueble
+     (l.presupuesto) salvo que l.presInm[id] lo cambie para ese inmueble. */
+  P.casaPeriodo = function (desde, hasta, inm, meses) {
+    meses = meses || ((Number(hasta.slice(0, 4)) - Number(desde.slice(0, 4))) * 12 + Number(hasta.slice(5, 7)) - Number(desde.slice(5, 7)) + 1);
+    const sel = this.inmueblesSel(inm).filter((x) => hasta >= x.compra);
+    const preCat = (c) => { const l = this.listas.find((x) => x.cat === c); if (!l) return 0; return sel.reduce((s, x) => s + this.presupuesto(l.presInm && l.presInm[x.id] != null ? Object.assign({}, l, { presupuesto: l.presInm[x.id] }) : l, desde, hasta, meses), 0); };
+    const casa = this.CASA_LINES.map(([label, cats]) => ({ cat: label, cats, presupuesto: cats.reduce((s, c) => s + preCat(c), 0), real: this.gastoCat(cats, desde, hasta, inm) }));
+    const memo = this.EXCL.map((c) => ({ cat: c, presupuesto: preCat(c), real: this.gastoCat(c, desde, hasta, inm) }));
+    return { casa, memo, tot: casa.reduce((s, x) => s + x.real, 0), pre: casa.reduce((s, x) => s + x.presupuesto, 0) };
+  };
+
   P.periodo = function (desde, hasta) {
     const meses = (Number(hasta.slice(0, 4)) - Number(desde.slice(0, 4))) * 12 + Number(hasta.slice(5, 7)) - Number(desde.slice(5, 7)) + 1;
     const pre = (l) => this.presupuesto(l, desde, hasta, meses);
     const ingresos = this.listas.filter((l) => l.grupo === "Ingreso").map((l) => ({ cat: l.cat, presupuesto: pre(l), real: this.ingresoCat(l.cat, desde, hasta) }));
     const mk = (grupo) => this.listas.filter((l) => l.grupo === grupo).map((l) => ({ cat: l.cat, presupuesto: pre(l), real: this.gastoCat(l.cat, desde, hasta) }));
     const fijos = mk("Fijo"), variables = mk("Variable");
-    const preCasa = (cats) => (hasta < this.compraFecha ? 0 : cats.reduce((s, c) => { const l = this.listas.find((x) => x.cat === c); return s + (l ? pre(l) : 0); }, 0));
-    const casa = this.CASA_LINES.map(([label, cats]) => ({ cat: label, cats, presupuesto: preCasa(cats), real: this.gastoCat(cats, desde, hasta) }));
-    const memo = this.EXCL.map((c) => ({ cat: c, presupuesto: hasta < this.compraFecha ? 0 : preCasa([c]), real: this.gastoCat(c, desde, hasta) }));
+    const cp = this.casaPeriodo(desde, hasta, null, meses), casa = cp.casa, memo = cp.memo;
     const tot = (a, k) => a.reduce((s, x) => s + x[k], 0);
     const ingTot = tot(ingresos, "real"), fijosT = tot(fijos, "real"), varT = tot(variables, "real"), casaT = tot(casa, "real");
     const sinCat = this.gastoCat("Sin categorizar", desde, hasta);
@@ -308,13 +324,16 @@
     const fin = this.INTERESES.concat(this.AMORT).map((c) => ({ cat: c, valor: g(c) }));
     const finT = fin.reduce((s, x) => s + x.valor, 0);
     const resultado = ingresos - operT - finT;
-    const ini = this.COMPRA.map((c) => ({ cat: c, valor: this.gastoCat(c, "0000-01-01", "9999-12-31", inm) }));
-    const iniT = ini.reduce((s, x) => s + x.valor, 0);
+    const selI = this.inmueblesSel(inm), idsH = new Set(selI.filter((x) => x.hipoteca).map((x) => x.id)), haySinHip = selI.some((x) => !x.hipoteca);
+    // la «entrada» de un inmueble sin hipoteca no se cuenta por movimientos: se usa el precio pagado
+    const ini = this.COMPRA.map((c) => ({ cat: c, valor: this.ROL[c] === "entrada" && haySinHip ? -this.sum((d) => d.cat === c && !NO_GASTO.has(d.tipo) && idsH.has(this.inmDe(d))) : this.gastoCat(c, "0000-01-01", "9999-12-31", inm) }));
+    const iniExtra = selI.filter((x) => !x.hipoteca && ref >= x.compra).reduce((s, x) => s + (x.precio || 0), 0);
+    const iniT = ini.reduce((s, x) => s + x.valor, 0) + iniExtra;
     const cap = this.capitalPendiente(ref, inm), valor = this.valorVivienda(ref, inm);
     const sel = this.inmueblesSel(inm).filter((x) => ref >= x.compra), precio = sel.reduce((s, x) => s + (x.precio || 0), 0);
     const pagado = precio - cap;
     return {
-      ingresos, oper, operT, fin, finT, resultado, ini, iniT, capital: cap, valor, precio,
+      ingresos, oper, operT, fin, finT, resultado, ini, iniExtra, iniT, capital: cap, valor, precio,
       pagado, pctPagado: precio ? pagado / precio : 0, equity: valor - cap, rentab: iniT ? resultado / iniT : 0,
       entradaPagada: this.ENTRADA.length ? ini[0].valor : 0, amortAcum: this.gastoCat(this.AMORT, "0000-01-01", hasta, inm),
     };

@@ -49,10 +49,9 @@
   /* ================= SALDO Y PATRIMONIO ================= */
   function vSaldo() {
     const hasta = S.saldoHoy ? today : eomYm(S.saldoMes), sp = eng.saldoPatrimonio(hasta), k = sp.casa, hi = eng.tieneInversiones(), hc = eng.tieneInmuebles(), fz = window.SEED.fianza, hp = hi || hc;
-    const casaCoste = k.entrada + k.amort, casaMerc = k.equity, coste = S.opcion === "coste";
+    const casaCoste = k.coste, casaMerc = k.equity, coste = S.opcion === "coste";
     const patr = coste ? sp.coste : sp.opcion2;
     let h = "";
-    if (!window.SEED.datos.length) h += card("Bienvenido: empieza aquí", `<ol class="guia"><li><b>Cuentas</b> — crea tus cuentas con su saldo inicial.</li><li><b>Categorías</b> — en Presupuestos, crea las categorías de ingresos y gastos que te interesen.</li><li><b>Movimientos</b> — en Añadir, escribe o dicta lo que gastes, o importa tu histórico.</li></ol><div class="btns"><button class="btn" data-act="goto" data-tab="inputs" data-sub="cuentas">Crear cuentas</button><button class="btn sec" data-act="goto" data-tab="inputs" data-sub="guia">Ver la guía completa</button></div>`);
     if (LOCAL && window.SEED.datos.length >= 10) { const lb = Number(lsGet("fin_last_backup") || 0), dias = lb ? Math.floor((Date.now() - lb) / 86400000) : null; if (dias === null || dias > 30) h += `<div class="warn">⚠ ${dias === null ? "Todavía no has hecho ninguna copia de seguridad." : "Hace " + dias + " días que no haces una copia de seguridad."} Tus datos solo están en este móvil. <button class="btn sm" data-act="json">Descargar copia ahora</button></div>`; }
     h += `<div class="filters"><label>Mes ${mInput("saldoMes", S.saldoMes)}</label><button class="chipb ${S.saldoHoy ? "on" : ""}" data-act="saldoHoy">Hoy</button></div><p class="muted" style="margin:-6px 4px 10px">Datos a ${fechaEs(hasta)}</p>`;
     const kp = [kpi("Saldo actual", eur0(sp.saldo))];
@@ -77,7 +76,7 @@
     if (hp) {
       const A1 = [tr(["Dinero líquido (cuentas)", eur(sp.saldoCuentas)])], B1 = [tr(["Dinero líquido (cuentas)", eur(sp.saldoCuentas)])];
       if (hi) { A1.push(tr(["+ Inversiones (lo aportado)", eur(sp.saldoInv)])); B1.push(tr(["+ Inversiones (valor actual)", eur(sp.invertido)])); }
-      if (hc) { A1.push(tr(["+ Entrada inicial pagada", eur(k.entrada)]), tr(["+ Amortización acumulada", eur(k.amort)])); B1.push(tr(["+ Valor de mercado de la vivienda", eur(k.valor)]), tr(["− Capital pendiente de hipoteca", eur(k.capital)])); }
+      if (hc) { A1.push(tr(["+ Vivienda (lo pagado)", eur(k.coste)])); B1.push(tr(["+ Valor de mercado de la vivienda", eur(k.valor)]), tr(["− Capital pendiente de hipoteca", eur(k.capital)])); }
       A1.push(tr(["Patrimonio · a coste", eur(sp.coste)], "tot")); B1.push(tr(["Patrimonio · a mercado", eur(sp.opcion2)], "tot"));
       h += card("Patrimonio", tbl(["Concepto", ""], A1.concat(B1)));
     }
@@ -118,8 +117,9 @@
     h += card("Ingresos", tBlock("Categoría", p.ingresos, p.tot.ingresos, p.tot.ingresosPre, { ingreso: true }));
     h += card("Gastos fijos", tBlock("Categoría", p.fijos, p.tot.fijos, p.tot.fijosPre));
     h += card("Gastos variables", tBlock("Categoría", p.variables, p.tot.variables, p.tot.variablesPre));
-    if (hc) h += card("Gastos de la casa", tBlock("Concepto", p.casa, p.tot.casa, p.tot.casaPre) +
-      tbl(["Inversión en vivienda (no es gasto)", "Presup.", "Pagado"], p.memo.map((m) => tr([m.cat.replace("Casa - ", ""), m.presupuesto ? eur(m.presupuesto) : "–", eur(m.real)]))));
+    if (hc) { const inmP = S.perInm ? Number(S.perInm) : null, cp = eng.casaPeriodo(desde, hasta, inmP);
+      h += card("Gastos de la casa", (eng.inmuebles.length > 1 ? `<div class="filters">${filtroInm("perInm")}</div>` : "") + tBlock("Concepto", cp.casa, cp.tot, cp.pre) +
+      tbl(["Inversión en vivienda (no es gasto)", "Presup.", "Pagado"], cp.memo.map((m) => tr([m.cat.replace("Casa - ", ""), m.presupuesto ? eur(m.presupuesto) : "–", eur(m.real)])))); }
     h += card("Top 10 categorías de gasto", chart("c_top", (el) => C.hbars(el, { rows: eng.topGasto(desde, hasta, 10).map((x) => ({ cat: x.cat, valor: x.valor, color: x.grupo === "Casa" ? "#1F3A5F" : x.grupo === "Fijo" ? "#2A7F86" : "#D49A00" })) })) +
       `<div class="legend"><span><i style="background:#2A7F86"></i>Fijo</span><span><i style="background:#D49A00"></i>Variable</span>${hc ? '<span><i style="background:#1F3A5F"></i>Casa</span>' : ""}</div>`);
     return h;
@@ -199,9 +199,10 @@
     const y = S.casaYear, d = `${y}-${String(S.casaDesde).padStart(2, "0")}-01`, hh = eomYm(`${y}-${String(S.casaHasta).padStart(2, "0")}`);
     return [d, hh, d.slice(0, 7), hh.slice(0, 7)];
   }
-  function filtroInm() {
+  function filtroInm(k) {
+    k = k || "casaInm";
     if (eng.inmuebles.length < 2) return "";
-    return `<label>Inmueble<select data-k="casaInm"><option value="">Todos</option>${eng.inmuebles.map((x) => `<option value="${x.id}" ${String(S.casaInm) === String(x.id) ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select></label>`;
+    return `<label>Inmueble<select data-k="${k}"><option value="">Todos</option>${eng.inmuebles.map((x) => `<option value="${x.id}" ${String(S[k]) === String(x.id) ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select></label>`;
   }
   function vCasa() {
     const inm = S.casaInm ? Number(S.casaInm) : null, [d, hh, ym0, ym1] = casaRango(), c = eng.casa(d, hh, S.casaYear === "Todo" ? today : hh, inm);
@@ -215,7 +216,7 @@
       ...c.fin.map((x) => tr([x.cat.replace("Casa - ", ""), `<span class="neg">${eur(-x.valor)}</span>`])),
       tr(["FINANCIACIÓN", `<span class="neg">${eur(-c.finT)}</span>`], "tot"),
       tr(["RESULTADO ANTES DE IMPUESTOS", money(c.resultado)], "big")]));
-    h += card("Inversión inicial (acumulada)", tbl(["Concepto", "Importe"], c.ini.filter((x) => Math.abs(x.valor) > 0.004).map((x) => tr([x.cat.replace("Casa - ", ""), eur(x.valor)])).concat([tr(["TOTAL", eur(c.iniT)], "tot")])) +
+    h += card("Inversión inicial (acumulada)", tbl(["Concepto", "Importe"], c.ini.filter((x) => Math.abs(x.valor) > 0.004).map((x) => tr([x.cat.replace("Casa - ", ""), eur(x.valor)])).concat(c.iniExtra ? [tr(["Precio de compra (sin hipoteca)", eur(c.iniExtra)])] : [], [tr(["TOTAL", eur(c.iniT)], "tot")])) +
       `<p class="muted">Solo la entrada y la amortización son inversión; ITP, notaría, etc. son gastos iniciales.</p>`);
     h += card("Posición de la vivienda", tbl(["Concepto", "Importe"], [tr(["Precio de compra", eur(c.precio)]), tr(["Capital pendiente hipoteca", eur(c.capital)]), tr(["Pagado del precio", eur(c.pagado)]), tr(["Valor de mercado actual", eur(c.valor)]), tr(["Equity (valor − capital)", money(c.equity)], "tot")]));
     h += card("Precio: pagado vs pendiente", chart("c_prec", (el) => C.donut(el, { rows: [{ etiqueta: "Pagado", valor: Math.max(0, c.pagado), color: "#2A7F86" }, { etiqueta: "Pendiente", valor: Math.max(0, c.capital), color: "#D6DEE6" }], center1: pct(c.pctPagado), center2: "pagado" })));
@@ -391,10 +392,21 @@
         `<tr><td>${esc(l.cat)}</td><td class="r"><input class="in" type="text" inputmode="decimal" data-li="${i}" data-lf="presupuesto" value="${l.presupuesto == null ? "" : String(l.presupuesto).replace(".", ",")}"></td><td><select data-li="${i}" data-lf="period"><option value=""></option>${opts(P, l.period)}</select></td><td class="r"><input class="in" type="text" inputmode="decimal" data-li="${i}" data-lf="extra" value="${l.extra == null || l.extra === "" ? "" : String(l.extra).replace(".", ",")}"></td><td><button class="x" data-act="delCat" data-i="${i}" title="Borrar categoría">✕</button></td></tr>`).join("") + "</tbody></table></div>");
     });
     h += `<div class="btns" style="margin-bottom:12px"><button class="btn" data-act="savePres">Guardar presupuestos</button></div><p class="muted">«Extra» se suma solo cuando el periodo elegido es de 12 meses.</p>`;
+    if (eng.inmuebles.length > 1 && window.SEED.listas.some((l) => l.grupo === "Casa")) {
+      const sid = S.presInm ? Number(S.presInm) : eng.inmuebles[0].id;
+      h += card("Presupuesto de casa por inmueble", `<p class="muted" style="margin:0 0 8px">El presupuesto de la tabla «Casa» vale para <b>cada</b> inmueble. Aquí puedes poner uno distinto para un inmueble concreto (vacío = el general).</p><div class="filters"><label>Inmueble<select data-k="presInm">${eng.inmuebles.map((x) => `<option value="${x.id}" ${x.id === sid ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select></label></div>` +
+        `<div class="tw"><table><thead><tr><th>Categoría</th><th class="r">Presupuesto</th></tr></thead><tbody>${window.SEED.listas.map((l, i) => [l, i]).filter(([l]) => l.grupo === "Casa").map(([l, i]) => `<tr><td>${esc(l.cat)}</td><td class="r"><input class="in" type="text" inputmode="decimal" data-pi="${i}" placeholder="${l.presupuesto == null ? "" : String(l.presupuesto).replace(".", ",")}" value="${l.presInm && l.presInm[sid] != null ? String(l.presInm[sid]).replace(".", ",") : ""}"></td></tr>`).join("")}</tbody></table></div><div class="btns"><button class="btn sec" data-act="savePresInm" data-id="${sid}">Guardar para este inmueble</button></div>`);
+    }
     h += card("Añadir categoría", `<div class="fgrid"><label>Grupo<select id="nk_grupo">${opts(["Ingreso", "Fijo", "Variable"].concat(eng.tieneInmuebles() ? ["Casa"] : []), "Variable")}</select></label><label>Nombre<input type="text" id="nk_nombre" placeholder="Ej.: Gimnasio"></label>
       ${eng.tieneInmuebles() ? `<label class="wide">Función especial (solo inmuebles)<select id="nk_rol"><option value="">Ninguna</option><option value="oper">Casa · gasto del inmueble</option><option value="intereses">Casa · intereses de la hipoteca</option><option value="amort">Casa · amortización de la hipoteca</option><option value="entrada">Casa · entrada / pago inicial</option><option value="compra">Casa · gasto inicial de compra</option><option value="alquiler">Ingreso · alquiler del inmueble</option></select></label>` : ""}</div>
       <p class="muted">Fijo = gastos que se repiten (alquiler, seguros…). Variable = el resto. Puedes borrar con ✕ las categorías que no tengan movimientos.</p><div class="btns"><button class="btn sec" data-act="addCat">Añadir categoría</button></div>`);
     return h;
+  }
+  async function savePresInm(id) {
+    const ls = window.SEED.listas.map((l) => Object.assign({}, l));
+    document.querySelectorAll("[data-pi]").forEach((el) => { const l = ls[Number(el.dataset.pi)], raw = el.value.trim(); l.presInm = Object.assign({}, l.presInm);
+      if (raw === "") delete l.presInm[id]; else { const n = num(raw); if (n == null) throw new Error("Importe no válido en " + l.cat); l.presInm[id] = n; } });
+    await Store().saveKV("listas", ls); window.SEED.listas = ls; await refreshAll();
   }
   async function savePres() {
     const ls = window.SEED.listas.map((l) => Object.assign({}, l));
@@ -495,7 +507,8 @@
   function vGuia() {
     const g = (t, b) => card(t, b);
     const loc = LOCAL ? g("Dónde se guardan tus datos", `<p>Tus datos están <b>solo en este móvil</b>, dentro de la app instalada. Nadie más los ve, ni siquiera quien te ha pasado la app.</p><p>Por eso: <b>usa siempre la app desde su icono</b>, no borres el icono y <b>haz una copia al mes</b> (Inputs → Otros → Copia de seguridad → Todo .json). Si cambias de móvil, importa esa copia en Inputs → Otros → Mis datos.</p>`) : "";
-    return loc + `<p class="muted" style="margin:0 0 10px">Todo se hace desde Inputs y Añadir. Las pestañas Inversión (Inversiones, Casa, Hipoteca) y Gastos → tarjeta aparecen solas cuando añades inversiones, inmuebles o una tarjeta sin saldo.</p>` +
+    const ins = LOCAL ? g("Instalar la app en el móvil", `<p><b>iPhone (Safari):</b> toca Compartir (cuadrado con flecha hacia arriba) → <b>Añadir a pantalla de inicio</b> → <b>Añadir</b>. Abre siempre la app desde ese icono.</p><p><b>Android (Chrome):</b> toca el menú <b>⋮</b> (arriba a la derecha) → <b>Instalar aplicación</b> (o <b>Añadir a pantalla de inicio</b>) → <b>Instalar</b>.</p>`) : "";
+    return loc + ins + `<p class="muted" style="margin:0 0 10px">Todo se hace desde Inputs y Añadir. Las pestañas Inversión (Inversiones, Casa, Hipoteca) y Gastos → tarjeta aparecen solas cuando añades inversiones, inmuebles o una tarjeta sin saldo.</p>` +
       g("1. Cuentas", `<p>En <b>Inputs → Cuentas → Añadir cuenta</b> crea cada una de tus cuentas con su <b>saldo inicial</b> (lo que tienes hoy, o el saldo con el que empieza tu historial). Tipos: <b>cuenta o efectivo</b>, <b>cuenta de inversión</b> (donde se guarda el dinero invertido) y <b>tarjeta sin saldo</b>.</p><p>El saldo de cada cuenta = saldo inicial + todos sus movimientos.</p>`) +
       g("2. Categorías y presupuestos", `<p>En <b>Inputs → Presupuestos → Añadir categoría</b> crea las categorías que te interesen (Nómina, Alquiler, Supermercado, Ocio…). Elige su grupo: <b>Ingreso</b>, <b>Fijo</b> (gastos que se repiten) o <b>Variable</b>.</p><p>El presupuesto es opcional: pon un importe y si es <b>mensual</b>, <b>anual</b>, <b>solo año completo</b> o <b>puntual</b>. Con él verás en Gastos → Periodo cuánto llevas frente a lo previsto.</p>`) +
       g("3. Añadir movimientos", `<p>En <b>Añadir</b> escribe o dicta (con el micrófono del teclado) siguiendo el orden de la guía: fecha, cuenta, tipo, categoría, concepto, importe. Pulsa <b>Interpretar</b>, revisa las fichas y <b>Guardar</b>.</p><p><b>Tipos</b>: Gasto (sale dinero), Ingreso (entra), Reembolso (te devuelven parte de un gasto), Traspaso (mueves dinero entre tus cuentas: son dos filas, no cuenta como gasto ni ingreso).</p><p>También puedes añadir una fila a mano con <b>+ Fila</b>. Para corregir un movimiento: Inputs → Movimientos → toca el movimiento.</p>`) +
@@ -503,7 +516,7 @@
       g("5. Inmuebles e hipoteca", `<p>En <b>Inputs → Inmuebles → Añadir inmueble</b> pon el nombre o calle, fecha y precio de compra, valor de mercado actual y, si la hay, la hipoteca (capital, plazo, interés y fecha de la primera cuota).</p><p>Al añadir el primero se crean categorías de casa (comunidad, IBI, intereses, amortización…) que puedes usar en tus movimientos. Con <b>varios inmuebles</b>, cada gasto o ingreso de casa te pide elegir de cuál es, y Casa e Hipoteca tienen un filtro por inmueble.</p><p>Pon el <b>valor de mercado</b> al día cuando quieras ver el patrimonio «a mercado».</p>`) +
       g("6. Tarjeta sin saldo", `<p>Para una tarjeta de empresa (comida, transporte…) que se recarga sola: añade una cuenta de tipo <b>Tarjeta sin saldo</b>. Cada gasto con ella cuenta como gasto y, a la vez, como ingreso automático (para que no altere tu saldo). Al anotar gastos con ella se pide el <b>mes de cierre</b>, y en Gastos aparece una pestaña con lo gastado cada mes para cuadrarlo con el extracto.</p>`) +
       g("7. Pendientes", `<p>En <b>Inputs → Pendientes</b> apunta el dinero que te deben o que debes: importe, quién y concepto. Márcalo como cobrado o pagado cuando se resuelva. No afecta a tu saldo; es solo un recordatorio.</p>`) +
-      g("8. IA gratuita (opcional)", `<p>En <b>Inputs → Otros</b> puedes poner una clave gratuita de Groq para que la IA interprete mejor lo que dictas. Crea una cuenta en console.groq.com, genera una clave (API Keys) y pégala. Se guarda solo en este dispositivo. A Groq se envía la frase y unos ejemplos de tu histórico, sin importes.</p>`) +
+      g("8. IA gratuita (opcional)", `<p>Con una IA gratuita (Groq) puedes dictar o escribir un movimiento y la app lo clasifica sola. Sin ella funciona un intérprete básico. Pasos:</p><ol class="guia"><li>Abre <b>console.groq.com</b> (botón de abajo) y pulsa <b>Sign up</b> o <b>Log in</b>. Puedes entrar con Google, GitHub o con tu correo.</li><li>Si usas el correo, confírmalo con el enlace que te llega y vuelve a la página.</li><li>Ya dentro, en el menú de la izquierda pulsa <b>API Keys</b>.</li><li>Pulsa <b>Create API Key</b>, ponle un nombre (por ejemplo «Finanzas») y pulsa <b>Submit</b>.</li><li>Aparece una clave que empieza por <b>gsk_</b>. <b>Cópiala ahora</b>: solo se muestra una vez (mantén el dedo sobre ella → Copiar).</li><li>Vuelve a esta app, pégala en el cuadro de abajo y pulsa <b>Guardar y probar</b>. Debe salir «Groq responde ✓».</li></ol><p class="muted">El plan gratuito no debería pedirte tarjeta. Si te la pide, salta este paso: la app funciona igual con el intérprete básico.</p><p>La clave se guarda solo en este dispositivo. En Inputs → Otros → IA gratuita puedes cambiarla, probarla o desactivarla.</p>`) +
       g("9. Copia de seguridad", `<p>En <b>Inputs → Otros → Copia de seguridad</b> puedes descargar tus datos (CSV o JSON). Hazlo una vez al mes y guárdalo en tu nube o correo.</p>`);
   }
 
@@ -561,6 +574,76 @@
     const n = inmDatos(id); if (n) throw new Error("Tiene " + n + " movimientos de casa asignados. Reasígnalos a otro inmueble antes de borrarlo.");
     if (!confirm("¿Borrar este inmueble?")) return;
     const l = window.SEED.inmuebles.filter((x) => x.id !== id); await Store().saveKV("inmuebles", l); window.SEED.inmuebles = l; await refreshAll();
+  }
+
+  const GROQ_STEPS = `<ol class="guia"><li>Abre <b>console.groq.com</b> (botón de abajo) y pulsa <b>Sign up</b> o <b>Log in</b>. Puedes entrar con Google, GitHub o con tu correo.</li><li>Si usas el correo, confírmalo con el enlace que te llega y vuelve a la página.</li><li>Ya dentro, en el menú de la izquierda pulsa <b>API Keys</b>.</li><li>Pulsa <b>Create API Key</b>, ponle un nombre (por ejemplo «Finanzas») y pulsa <b>Submit</b>.</li><li>Aparece una clave que empieza por <b>gsk_</b>. <b>Cópiala ahora</b>: solo se muestra una vez (mantén el dedo sobre ella → Copiar).</li><li>Vuelve a esta app, pégala en el cuadro de abajo y pulsa <b>Guardar y probar</b>. Debe salir «Groq responde ✓».</li></ol><p class="muted">El plan gratuito no debería pedirte tarjeta. Si te la pide, salta este paso: la app funciona igual con el intérprete básico.</p>`;
+  /* ================= ASISTENTE DE PRIMER ARRANQUE (solo versión local) ================= */
+  const WZ = { step: Number(lsGet("fin_wiz_step") || 0), sel: {} };
+  const WZ_N = 6; // pasos 1..5 + final
+  const WZ_CATS = [["Ingreso", ["Nómina", "Otros ingresos", "Intereses"]], ["Fijo", ["Alquiler", "Luz", "Agua", "Gas", "Internet y móvil", "Seguros", "Suscripciones", "Comunidad"]], ["Variable", ["Supermercado", "Restaurantes", "Transporte", "Gasolina", "Ocio", "Ropa", "Salud", "Viajes", "Regalos", "Formación"]]];
+  function onboardDone() {
+    if (!LOCAL) return true;
+    const S0 = window.SEED;
+    if (S0.onboarding && S0.onboarding.done) return true;
+    if (S0.datos.length) return true;
+    if (S0.cuentas.length && lsGet("fin_wiz") !== "1") return true;
+    return false;
+  }
+  const wzSet = (n) => { WZ.step = n; try { localStorage.setItem("fin_wiz_step", String(n)); localStorage.setItem("fin_wiz", "1"); } catch (e) { /* */ } };
+  const nCats = () => window.SEED.listas.filter((l) => l.cat !== "Sin categorizar").length;
+  function wzNav(n, opt) {
+    opt = opt || {};
+    return `<div class="btns wznav">${n > 0 ? '<button class="btn sec" data-act="wzBack">‹ Atrás</button>' : ""}${opt.skip ? '<button class="btn sec" data-act="wzSkip">' + opt.skip + "</button>" : ""}<button class="btn" data-act="wzNext">${opt.next || "Siguiente ›"}</button></div>`;
+  }
+  function vWizard() {
+    const n = WZ.step, S0 = window.SEED, nombre = (S0.perfil && S0.perfil.nombre) || "";
+    let h = n > 0 && n < WZ_N ? `<div class="wzh"><div class="wzbar"><i style="width:${Math.round((n - 1) / 5 * 100)}%"></i></div><small class="muted">Paso ${n} de 5</small></div>` : "";
+    if (n === 0) h += card("¡Te damos la bienvenida!", `<p>Vamos a dejar tu app lista en unos <b>5 pasos</b> (unos 5 minutos). Después ya verás todo funcionando.</p><ol class="guia"><li>Tus cuentas y su saldo</li><li>Tus inversiones (si tienes)</li><li>Tus inmuebles (si tienes)</li><li>Tus categorías de ingresos y gastos</li><li>La IA gratuita para dictar movimientos (opcional)</li></ol><p class="muted">Tus datos se guardan solo en este móvil. Nadie más los ve.</p><label class="wide">¿Cómo te llamas? (opcional)<input type="text" id="wz_nombre" value="${esc(nombre)}" placeholder="Tu nombre"></label>` + wzNav(0, { next: "Empezar ›" }));
+    else if (n === 1) {
+      const cs = S0.cuentas;
+      h += card("1. Tus cuentas", `<p>Añade <b>cada cuenta</b> que quieras controlar: tu cuenta del banco, la de ahorro, el efectivo… En <b>saldo inicial</b> pon lo que tienes <b>hoy</b> en ella.</p><p class="muted">Tipos: <b>cuenta o efectivo</b> (normal), <b>cuenta de inversión</b> (donde está el dinero invertido) y <b>tarjeta sin saldo</b> (tarjeta de empresa de comida o transporte, que se recarga sola).</p>` +
+        (cs.length ? tbl(["Cuenta", "Tipo", "Saldo inicial"], cs.map((c) => tr([esc(c.cuenta), c.tipo === "Banco" ? "Cuenta" : esc(c.tipo), eur(c.inicial || 0)]))) : '<p class="muted"><i>Todavía no has añadido ninguna cuenta.</i></p>') +
+        `<div class="fgrid"><label>Nombre<input type="text" id="nc_nombre" placeholder="Ej.: Cuenta nómina"></label><label>Tipo<select id="nc_tipo"><option value="Banco">Cuenta o efectivo</option><option value="Inversión">Cuenta de inversión</option><option value="Tarjeta sin saldo">Tarjeta sin saldo</option></select></label><label>Saldo inicial (€)<input type="text" inputmode="text" id="nc_ini" placeholder="0,00"></label></div><div class="btns"><button class="btn sec" data-act="addCuenta">+ Añadir esta cuenta</button></div>`) + wzNav(1);
+    } else if (n === 2) {
+      const hayInvCta = S0.cuentas.some((c) => c.tipo === "Inversión");
+      h += card("2. Tus inversiones", `<p>¿Tienes fondos, acciones, ETF, cripto…? Si <b>no</b>, pulsa <b>Saltar</b>. Si sí, necesitas una <b>cuenta de inversión</b> (la plataforma donde las tienes) y después añades cada inversión.</p>` +
+        (S0.invMeta.length ? tbl(["Inversión", "Cuenta"], S0.invMeta.map((m) => tr([esc(m.nombre), esc(m.cuenta)]))) : "") +
+        (hayInvCta ? "" : `<p><b>Primero crea la cuenta de inversión:</b></p><div class="fgrid"><label>Nombre de la cuenta<input type="text" id="nc_nombre" placeholder="Ej.: Broker"></label><input type="hidden" id="nc_tipo" value="Inversión"><label>Valor actual (€)<input type="text" inputmode="text" id="nc_ini" placeholder="0,00"></label></div><div class="btns"><button class="btn sec" data-act="addCuenta">+ Crear cuenta de inversión</button></div>`) +
+        (hayInvCta ? `<p><b>Añade una inversión:</b></p><div class="fgrid"><label>Nombre<input type="text" id="ni_nombre" placeholder="Ej.: Fondo indexado"></label><label>Tipo<input type="text" id="ni_tipo" placeholder="Fondo, ETF, Cripto…"></label><label>Plataforma<input type="text" id="ni_plat"></label><label>Cuenta<select id="ni_cuenta">${opts(S0.cuentas.filter((c) => c.tipo === "Inversión").map((c) => c.cuenta), "")}</select></label><label>Inicio<input type="date" id="ni_ini" value="${today}"></label></div><div class="btns"><button class="btn sec" data-act="addInv">+ Añadir esta inversión</button></div><p class="muted">Los aportes y el valor de cada mes los anotas después en Inputs → Inversiones.</p>` : "")) + wzNav(2, { skip: "Saltar: no tengo", next: S0.invMeta.length ? "Siguiente ›" : "Siguiente ›" });
+    } else if (n === 3) {
+      h += card("3. Tus inmuebles", `<p>¿Tienes viviendas o locales? Si <b>no</b>, pulsa <b>Saltar</b>. Si sí, añade cada uno con su <b>precio de compra</b> y su <b>valor de mercado actual</b>. Si tiene <b>hipoteca</b>, marca la casilla y rellena capital, plazo, interés y primera cuota.</p>`) + vInm() + wzNav(3, { skip: "Saltar: no tengo" });
+    } else if (n === 4) {
+      const ex = new Set(S0.listas.map((l) => l.cat.toLowerCase()));
+      h += card("4. Tus categorías", `<p>Las <b>categorías</b> sirven para ver en qué gastas y de dónde ingresas. Toca las que te interesen y pulsa <b>Añadir las elegidas</b>. Luego puedes crear las tuyas.</p>` +
+        WZ_CATS.map(([g, l]) => `<p class="wzg">${g === "Ingreso" ? "Ingresos" : g === "Fijo" ? "Gastos fijos (se repiten)" : "Gastos variables"}</p><div class="chips2">${l.map((c) => ex.has(c.toLowerCase()) ? `<button class="chipb on" disabled>✓ ${c}</button>` : `<button class="chipb ${WZ.sel[c] ? "on" : ""}" data-act="wzChip" data-g="${g}" data-n="${esc(c)}">${c}</button>`).join("")}</div>`).join("") +
+        `<div class="btns"><button class="btn sec" data-act="wzAddChips">Añadir las elegidas</button></div><p class="wzg">Una categoría propia</p><div class="fgrid"><label>Grupo<select id="nk_grupo">${opts(["Ingreso", "Fijo", "Variable"], "Variable")}</select></label><label>Nombre<input type="text" id="nk_nombre" placeholder="Ej.: Gimnasio"></label></div><div class="btns"><button class="btn sec" data-act="addCat">+ Añadir categoría</button></div>` +
+        (nCats() ? `<p class="muted">Ya tienes ${nCats()} categorías. Los presupuestos (cuánto quieres gastar) son opcionales: los pones cuando quieras en Inputs → Presupuestos.</p>` : "")) + wzNav(4);
+    } else if (n === 5) {
+      const hk = window.FinLLM && window.FinLLM.getKey();
+      h += card("5. IA gratuita (opcional)", `<p>Con una IA gratuita puedes <b>dictar o escribir un movimiento</b> («ayer 12 euros en el cine») y la app lo clasifica. Es opcional: sin ella funciona un intérprete básico. Necesitas una clave gratuita de <b>Groq</b>:</p>` + GROQ_STEPS +
+        `<div class="btns"><a class="btn sec" href="https://console.groq.com" target="_blank" rel="noopener">Abrir console.groq.com</a></div><label class="wide">Tu clave de Groq<input type="password" id="ia_key" autocomplete="off" placeholder="${hk ? "Guardada (••••" + esc(hk.slice(-4)) + ")" : "gsk_…"}"></label><div class="btns"><button class="btn" data-act="wzIa">Guardar y probar</button></div><p class="muted"><b>Privacidad:</b> la clave se guarda solo en este móvil. A Groq se envía la frase que dictas y algunos ejemplos de tus movimientos anteriores (sin importes).</p>`) + wzNav(5, { skip: "Saltar", next: "Terminar ›" });
+    } else {
+      h += card("¡Todo listo" + (nombre ? ", " + esc(nombre) : "") + "!", `<p>Has configurado: <b>${S0.cuentas.length}</b> cuentas, <b>${S0.invMeta.length}</b> inversiones, <b>${(S0.inmuebles || []).length}</b> inmuebles y <b>${nCats()}</b> categorías.</p><ol class="guia"><li>Para anotar un gasto o ingreso, ve a <b>Añadir</b>: escribe o dicta y revisa la ficha.</li><li>En <b>Saldo</b> verás tu dinero, y en <b>Gastos</b> cómo vas frente a tu presupuesto.</li><li>Todo lo que has hecho aquí se puede cambiar en <b>Inputs</b>. Allí también tienes la <b>Guía</b> completa.</li><li><b>Haz una copia de seguridad cada mes</b> (Inputs → Otros): tus datos solo están en este móvil.</li></ol>` + wzNav(6, { next: "Empezar a usar la app" }));
+    }
+    return h;
+  }
+  async function wzNext() {
+    const n = WZ.step, S0 = window.SEED;
+    if (n === 0) { const nm = val("#wz_nombre").trim(); await Store().saveKV("perfil", { nombre: nm }); S0.perfil = { nombre: nm }; }
+    if (n === 1 && !S0.cuentas.length) throw new Error("Añade al menos una cuenta para continuar");
+    if (n === 4 && !nCats()) throw new Error("Añade al menos una categoría para continuar");
+    if (n === 6) { const o = { done: true, fecha: today }; await Store().saveKV("onboarding", o); S0.onboarding = o; S.tab = "saldo"; try { localStorage.removeItem("fin_wiz_step"); } catch (e) { /* */ } render(); window.scrollTo(0, 0); return; }
+    wzSet(n + 1); render(); window.scrollTo(0, 0);
+  }
+  async function wzAddChips() {
+    const ls = window.SEED.listas.slice(), ex = new Set(ls.map((l) => l.cat.toLowerCase())); let k = 0;
+    WZ_CATS.forEach(([g, l]) => l.forEach((c) => { if (WZ.sel[c] && !ex.has(c.toLowerCase())) { ls.push({ grupo: g, cat: c, presupuesto: null, period: "Mensual", extra: null }); k++; } }));
+    if (!k) throw new Error("Toca primero las categorías que quieras");
+    await Store().saveKV("listas", ls); window.SEED.listas = ls; WZ.sel = {}; await refreshAll();
+  }
+  async function wzIa() {
+    const k = val("#ia_key"); if (k) window.FinLLM.setKey(k); if (!window.FinLLM.getKey()) throw new Error("Pega primero la clave");
+    toast("Probando…"); const m = await window.FinLLM.probar(); window.FinLLM.setIaOn(true); toast("Groq responde ✓ (modelo " + m + ")"); render();
   }
 
   function vInputs() {
@@ -645,6 +728,8 @@
   const TABS_ALL = [["saldo", "Saldo", "◎", vSaldo], ["gastos", "Gastos", "▥", vGastos], ["inv", "Inversión", "↗", vInv], ["inputs", "Inputs", "⚙", vInputs], ["anadir", "Añadir", "＋", vAnadir]];
   const tabsVis = () => TABS_ALL.filter((t) => t[0] !== "inv" || eng.tieneInversiones() || eng.tieneInmuebles());
   function render() {
+    if (LOCAL && !onboardDone()) { jobs.length = 0; document.body.classList.add("wiz"); $("#view").innerHTML = `<h1>Configura tu app</h1>` + vWizard(); $("#tabs").innerHTML = ""; window.scrollTo(0, 0); return; }
+    document.body.classList.remove("wiz");
     const TABS = tabsVis(), t = TABS.find((x) => x[0] === S.tab) || TABS[0]; jobs.length = 0;
     const sc = window.scrollY; if (!S.sub) S.sub = {};
     $("#view").innerHTML = `<h1>${t[1] === "Gastos" ? "Ingresos y gastos" : t[1] === "Inv" ? "Inversiones" : t[1]}</h1>` + t[3]();
@@ -680,6 +765,13 @@
     else if (a === "peEdit") { PE.edit = Number(b.dataset.id); render(); window.scrollTo(0, 0); }
     else if (a === "peDone") guard(async () => { const id = Number(b.dataset.id); await setPend(getPend().map((x) => (x.id === id ? Object.assign({}, x, { estado: x.estado === "Pendiente" ? "Hecho" : "Pendiente" }) : x))); render(); });
     else if (a === "peDel") { if (confirm("¿Borrar este pendiente?")) guard(async () => { const id = Number(b.dataset.id); await setPend(getPend().filter((x) => x.id !== id)); render(); }); }
+    else if (a === "savePresInm") guard(() => savePresInm(Number(b.dataset.id)), "Guardado");
+    else if (a === "wzNext") guard(wzNext);
+    else if (a === "wzSkip") { wzSet(WZ.step + 1); render(); window.scrollTo(0, 0); }
+    else if (a === "wzBack") { wzSet(Math.max(0, WZ.step - 1)); render(); window.scrollTo(0, 0); }
+    else if (a === "wzChip") { WZ.sel[b.dataset.n] = !WZ.sel[b.dataset.n]; b.classList.toggle("on", !!WZ.sel[b.dataset.n]); }
+    else if (a === "wzAddChips") guard(wzAddChips, "Categorías añadidas");
+    else if (a === "wzIa") guard(wzIa);
     else if (a === "goto") { S.tab = b.dataset.tab; if (b.dataset.sub) S.sub.inputs = b.dataset.sub; render(); window.scrollTo(0, 0); }
     else if (a === "delCat") guard(() => delCat(Number(b.dataset.i)));
     else if (a === "inmEdit") { INM.edit = b.dataset.id === "new" ? "new" : Number(b.dataset.id); render(); window.scrollTo(0, 0); }

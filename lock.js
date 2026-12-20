@@ -36,11 +36,12 @@
     } catch (err) { m.textContent = "Error: " + err.message; }
   });
   const LOCAL = window.FIN_CONFIG && window.FIN_CONFIG.mode === "local";
+  let deferred = null; window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferred = e; const b = $("#instBtn"); if (b) b.style.display = "block"; });
   async function iniciarLocal() {
-    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1), android = /Android/i.test(navigator.userAgent);
     const standalone = navigator.standalone === true || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
     let skip = false; try { skip = sessionStorage.getItem("fin_skip_install") === "1"; } catch (e) { /* */ }
-    if (ios && !standalone && !skip) { show("sInstall"); $("#skipInstall").onclick = () => { try { sessionStorage.setItem("fin_skip_install", "1"); } catch (e) { /* */ } iniciarLocal(); }; return; }
+    if ((ios || android) && !standalone && !skip) { show("sInstall"); $("#instIos").style.display = ios ? "block" : "none"; $("#instAnd").style.display = ios ? "none" : "block"; $("#instBtn").style.display = deferred ? "block" : "none"; $("#instBtn").onclick = async () => { if (deferred) { deferred.prompt(); try { await deferred.userChoice; } catch (e) { /* */ } deferred = null; } }; $("#skipInstall").onclick = () => { try { sessionStorage.setItem("fin_skip_install", "1"); } catch (e) { /* */ } iniciarLocal(); }; return; }
     show("sLoad"); $("#loadMsg").textContent = "Cargando…";
     try { S.persistir(); await start(await S.loadAll()); }
     catch (e) { $("#loadMsg").innerHTML = "No se pudieron cargar los datos: " + String(e.message).replace(/</g, "&lt;") + '<br><button class="btn" onclick="location.reload()">Reintentar</button>'; }

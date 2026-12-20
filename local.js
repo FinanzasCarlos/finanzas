@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
   if (!root.FIN_CONFIG || root.FIN_CONFIG.mode !== "local") return;
-  const KV = ["cuentas", "listas", "fianza", "invMeta", "invAport", "invValor", "hipoteca", "pendientes", "inmuebles"];
+  const KV = ["cuentas", "listas", "fianza", "invMeta", "invAport", "invValor", "hipoteca", "pendientes", "inmuebles", "onboarding", "perfil"];
   const DB = "finanzas_local", ST = "s";
   let mem = {}, idb = null, usaIdb = false;
   const abrir = () => new Promise((ok) => {
