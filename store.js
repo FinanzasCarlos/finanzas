@@ -1,7 +1,8 @@
 /* Acceso a Supabase (login + base de datos) sin librerías externas. */
 (function (root) {
   "use strict";
-  const cfg = root.FIN_CONFIG, LSK = "fin_session";
+  function makeStore(cfg) {
+  const LSK = "fin_session";
   let sess = null; try { sess = JSON.parse(localStorage.getItem(LSK) || "null"); } catch (e) { sess = null; }
   const saveSess = (s) => { sess = s; try { s ? localStorage.setItem(LSK, JSON.stringify(s)) : localStorage.removeItem(LSK); } catch (e) { /* sin almacenamiento */ } };
 
@@ -31,7 +32,7 @@
   const toDb = (d) => Object.assign({ id: d.id, fecha: d.fecha, mes_cobee: d.mesCobee || "", cuenta: d.cuenta, tipo: d.tipo, categoria: d.cat || "", concepto: d.concepto || "", importe: d.importe,
     vinculado: d.vinc == null ? null : d.vinc, grupo: d.grupo == null ? null : d.grupo, revisar: d.revisar || "", fila_original: d.filaOrig == null ? null : d.filaOrig, cat_anterior: d.catAnt || "" }, d.inmueble ? { inmueble: d.inmueble } : {});
 
-  const KV = ["cuentas", "listas", "fianza", "invMeta", "invAport", "invValor", "hipoteca", "pendientes", "inmuebles"];
+  const KV = ["cuentas", "listas", "fianza", "invMeta", "invAport", "invValor", "hipoteca", "pendientes", "inmuebles", "onboarding", "perfil"];
   async function loadAll() {
     const datos = []; const PAGE = 1000;
     for (let off = 0; ; off += PAGE) {
@@ -49,7 +50,10 @@
   const deleteDatos = (ids) => api(`datos?id=in.(${ids.join(",")})`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
   async function importSeed(seed, progress) {
     for (let i = 0; i < seed.datos.length; i += 500) { await insertDatos(seed.datos.slice(i, i + 500)); progress && progress(Math.min(i + 500, seed.datos.length), seed.datos.length); }
-    for (const k of KV) if (seed[k] !== undefined) await saveKV(k, seed[k]);
+    for (const k of KV) if (seed[k] !== undefined && seed[k] !== null) await saveKV(k, seed[k]);
   }
-  root.FinStore = { signIn, signOut, hasSession, refresh, loadAll, saveKV, insertDatos, updateDato, deleteDatos, importSeed, KV };
+  return { signIn, signOut, hasSession, refresh, loadAll, saveKV, insertDatos, updateDato, deleteDatos, importSeed, KV };
+  }
+  root.FinCloud = makeStore;
+  if (root.FIN_CONFIG && root.FIN_CONFIG.url) root.FinStore = makeStore(root.FIN_CONFIG);
 })(window);
