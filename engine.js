@@ -122,7 +122,7 @@
   };
   P.invClasifica = function (m, ym) {
     const fin = eomYm(ym);
-    const cerrada = m.estado === "Cerrada" && m.fin && m.fin <= fin;
+    const cerrada = (m.estado === "Cerrada" || m.estado === "Vendida") && m.fin && m.fin <= fin;
     const activa = !cerrada && m.inicio && m.inicio <= fin;
     return cerrada ? "cerrada" : activa ? "activa" : "futura";
   };

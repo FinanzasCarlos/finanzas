@@ -85,3 +85,5 @@ body.wiz #tabs{display:none}body.wiz main{padding-bottom:30px}
 .movbtns{position:absolute;right:0;top:0;bottom:0;display:flex;gap:6px;align-items:center;padding:0 4px 0 8px}.movw.open .mov{transform:translateX(-168px)}
 .warn+.filters,.warn+.kpis{margin-top:0}
 .csvex{background:var(--hl);border-radius:10px;padding:8px 10px;font:12px/1.5 ui-monospace,Menlo,monospace;overflow-x:auto;white-space:pre;margin:0 0 8px}.csvl{margin:0 0 8px;padding-left:18px;font-size:13px}.gsel{display:block;margin-top:3px;font-size:11px;padding:2px 4px;max-width:140px}.prev{border-radius:12px;padding:10px 12px;margin:10px 0}
+.pausa{margin-top:12px}.pausa summary{cursor:pointer;list-style:none;display:block;text-align:center}.pausa summary::-webkit-details-marker{display:none}.pausa[open] summary{margin-bottom:8px}
+input.nm{width:130px;font-weight:600}

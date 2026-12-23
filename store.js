@@ -47,12 +47,13 @@
   const saveKV = (key, value) => api("kv?on_conflict=key", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: { key, value, updated_at: new Date().toISOString() } });
   async function insertDatos(rows) { for (let i = 0; i < rows.length; i += 500) await api("datos", { method: "POST", headers: { Prefer: "return=minimal" }, body: rows.slice(i, i + 500).map(toDb) }); }
   const updateDato = (d) => api(`datos?id=eq.${d.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: toDb(d) });
+  const renameCat = (a, b) => api(`datos?categoria=eq.${encodeURIComponent(a)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: { categoria: b } });
   const deleteDatos = (ids) => api(`datos?id=in.(${ids.join(",")})`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
   async function importSeed(seed, progress) {
     for (let i = 0; i < seed.datos.length; i += 500) { await insertDatos(seed.datos.slice(i, i + 500)); progress && progress(Math.min(i + 500, seed.datos.length), seed.datos.length); }
     for (const k of KV) if (seed[k] !== undefined && seed[k] !== null) await saveKV(k, seed[k]);
   }
-  return { signIn, signOut, hasSession, refresh, loadAll, saveKV, insertDatos, updateDato, deleteDatos, importSeed, KV };
+  return { signIn, signOut, hasSession, refresh, loadAll, saveKV, insertDatos, updateDato, renameCat, deleteDatos, importSeed, KV };
   }
   root.FinCloud = makeStore;
   if (root.FIN_CONFIG && root.FIN_CONFIG.url) root.FinStore = makeStore(root.FIN_CONFIG);

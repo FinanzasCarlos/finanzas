@@ -400,41 +400,47 @@
   function vPres() {
     const G = ["Ingreso", "Fijo", "Variable", "Casa", "Otro"], P = ["Mensual", "Anual", "Solo año completo", "Puntual"];
     let h = "";
+    const inms = eng.inmuebles, gl = (g) => (g === "Otro" ? "Otras" : g === "Ingreso" ? "Ingresos" : g === "Fijo" ? "Gastos fijos" : g === "Variable" ? "Gastos variables" : "Gastos casa");
+    const nameCell = (l, i) => `<input class="nm" type="text" data-ln="${i}" value="${esc(l.cat)}" ${l.cat === "Sin categorizar" ? "disabled" : ""}>${["Ingreso", "Fijo", "Variable", "Casa"].includes(l.grupo) ? `<select class="gsel" data-li="${i}" data-lf="grupo" title="Grupo">${grupoOpts(l.grupo)}</select>` : ""}`;
+    const perEx = (l, i) => `<td><select data-li="${i}" data-lf="period"><option value=""></option>${opts(P, l.period)}</select></td><td class="r"><input class="in" type="text" inputmode="decimal" data-li="${i}" data-lf="extra" value="${l.extra == null || l.extra === "" ? "" : String(l.extra).replace(".", ",")}"></td><td><button class="x" data-act="delCat" data-i="${i}" title="Borrar categoría">✕</button></td>`;
     G.forEach((g) => {
       const rows = window.SEED.listas.map((l, i) => [l, i]).filter(([l]) => l.grupo === g);
       if (!rows.length) return;
-      h += card(g === "Otro" ? "Otras" : g === "Ingreso" ? "Ingresos" : g === "Fijo" ? "Gastos fijos" : g === "Variable" ? "Gastos variables" : "Gastos casa", `<div class="tw"><table><thead><tr><th>Categoría</th><th class="r">Presupuesto</th><th>Periodo</th><th class="r">Extra</th><th></th></tr></thead><tbody>` + rows.map(([l, i]) =>
-        `<tr><td>${esc(l.cat)}${["Ingreso", "Fijo", "Variable", "Casa"].includes(l.grupo) ? `<select class="gsel" data-li="${i}" data-lf="grupo" title="Grupo">${grupoOpts(l.grupo)}</select>` : ""}</td><td class="r"><input class="in" type="text" inputmode="decimal" data-li="${i}" data-lf="presupuesto" value="${l.presupuesto == null ? "" : String(l.presupuesto).replace(".", ",")}"></td><td><select data-li="${i}" data-lf="period"><option value=""></option>${opts(P, l.period)}</select></td><td class="r"><input class="in" type="text" inputmode="decimal" data-li="${i}" data-lf="extra" value="${l.extra == null || l.extra === "" ? "" : String(l.extra).replace(".", ",")}"></td><td><button class="x" data-act="delCat" data-i="${i}" title="Borrar categoría">✕</button></td></tr>`).join("") + "</tbody></table></div>");
+      if (g === "Casa" && inms.length) {
+        const pv = (l, x) => (l.presInm && l.presInm[x.id] != null ? l.presInm[x.id] : l.presupuesto);
+        h += card(gl(g), `<p class="muted" style="margin:0 0 8px">Pon el presupuesto de <b>cada inmueble</b>; el total de la categoría es la suma.</p><div class="tw"><table><thead><tr><th>Categoría</th>${inms.map((x) => `<th class="r">${esc(x.nombre)}</th>`).join("")}<th class="r">Total</th><th>Periodo</th><th class="r">Extra</th><th></th></tr></thead><tbody>` + rows.map(([l, i]) =>
+          `<tr><td>${nameCell(l, i)}</td>${inms.map((x) => { const v = pv(l, x); return `<td class="r"><input class="in" type="text" inputmode="decimal" data-pc="${i}" data-pid="${x.id}" value="${v == null ? "" : String(v).replace(".", ",")}"></td>`; }).join("")}<td class="r"><b>${eur(inms.reduce((t, x) => t + (pv(l, x) || 0), 0))}</b></td>${perEx(l, i)}</tr>`).join("") + "</tbody></table></div>");
+        return;
+      }
+      h += card(gl(g), `<div class="tw"><table><thead><tr><th>Categoría</th><th class="r">Presupuesto</th><th>Periodo</th><th class="r">Extra</th><th></th></tr></thead><tbody>` + rows.map(([l, i]) =>
+        `<tr><td>${nameCell(l, i)}</td><td class="r"><input class="in" type="text" inputmode="decimal" data-li="${i}" data-lf="presupuesto" value="${l.presupuesto == null ? "" : String(l.presupuesto).replace(".", ",")}"></td>${perEx(l, i)}</tr>`).join("") + "</tbody></table></div>");
     });
     h += `<div class="btns" style="margin-bottom:12px"><button class="btn" data-act="savePres">Guardar presupuestos</button></div><p class="muted">«Extra» se suma solo cuando el periodo elegido es de 12 meses.</p>`;
-    if (eng.inmuebles.length > 1 && window.SEED.listas.some((l) => l.grupo === "Casa")) { // presupuesto distinto por inmueble
-      const sid = S.presInm ? Number(S.presInm) : eng.inmuebles[0].id;
-      h += card("Presupuesto de casa por inmueble", `<p class="muted" style="margin:0 0 8px">El presupuesto de la tabla «Gastos casa» vale para <b>cada</b> inmueble. Aquí puedes poner uno distinto para un inmueble concreto (vacío = el general).</p><div class="filters"><label>Inmueble<select data-k="presInm">${eng.inmuebles.map((x) => `<option value="${x.id}" ${x.id === sid ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select></label></div>` +
-        `<div class="tw"><table><thead><tr><th>Categoría</th><th class="r">Presupuesto</th></tr></thead><tbody>${window.SEED.listas.map((l, i) => [l, i]).filter(([l]) => l.grupo === "Casa").map(([l, i]) => `<tr><td>${esc(l.cat)}</td><td class="r"><input class="in" type="text" inputmode="decimal" data-pi="${i}" placeholder="${l.presupuesto == null ? "" : String(l.presupuesto).replace(".", ",")}" value="${l.presInm && l.presInm[sid] != null ? String(l.presInm[sid]).replace(".", ",") : ""}"></td></tr>`).join("")}</tbody></table></div><div class="btns"><button class="btn sec" data-act="savePresInm" data-id="${sid}">Guardar para este inmueble</button></div>`);
-    }
-    h += card("Añadir categoría", `<div class="fgrid"><label>Grupo<select id="nk_grupo">${grupoOpts("Variable")}</select></label><label>Nombre<input type="text" id="nk_nombre" placeholder="Ej.: Gimnasio"></label>
-      ${eng.tieneInmuebles() ? `<label class="wide">Función especial (solo inmuebles)<select id="nk_rol"><option value="">Ninguna</option><option value="oper">Casa · gasto del inmueble</option><option value="intereses">Casa · intereses de la hipoteca</option><option value="amort">Casa · amortización de la hipoteca</option><option value="entrada">Casa · entrada / pago inicial</option><option value="compra">Casa · gasto inicial de compra</option><option value="alquiler">Ingreso · alquiler del inmueble</option></select></label>` : ""}</div>
-      <p class="muted">Fijo = gastos que se repiten (alquiler, seguros…). Variable = el resto.${eng.tieneInmuebles() ? " «Gastos casa» = gastos de tus inmuebles (comunidad, IBI…)." : ""} Con el selector bajo el nombre puedes mover una categoría de grupo. Puedes borrar con ✕ las categorías que no tengan movimientos.</p><div class="btns"><button class="btn sec" data-act="addCat">Añadir categoría</button></div>`);
+    const ng = S.nkGrupo && ["Ingreso", "Fijo", "Variable", "Casa"].includes(S.nkGrupo) && (S.nkGrupo !== "Casa" || eng.tieneInmuebles()) ? S.nkGrupo : "Variable", ex = new Set(window.SEED.listas.map((l) => l.cat.toLowerCase())), sug = (wzCats().find(([g]) => g === ng) || [ng, []])[1];
+    h += card("Añadir categoría", `<div class="fgrid"><label class="wide">Grupo<select id="nk_grupo" data-k="nkGrupo">${grupoOpts(ng)}</select></label></div>
+      <p class="wzg">Elige entre las habituales</p><div class="chips2">${sug.map((c) => ex.has(c.toLowerCase()) ? `<button class="chipb on" disabled>✓ ${esc(c)}</button>` : `<button class="chipb ${WZ.sel[c] ? "on" : ""}" data-act="wzChip" data-g="${ng}" data-n="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+      <div class="btns"><button class="btn sec" data-act="wzAddChips">Añadir las elegidas</button></div>
+      <p class="wzg">O escribe la tuya</p><div class="fgrid"><label class="wide">Nombre<input type="text" id="nk_nombre" placeholder="Ej.: Gimnasio"></label></div>
+      <p class="muted">Fijo = gastos que se repiten (seguros, suscripciones…). Variable = el resto.${eng.tieneInmuebles() ? " «Gastos casa» = gastos de tus inmuebles (comunidad, IBI…); su presupuesto se pone por inmueble en la tabla de arriba." : ""} Puedes cambiar el nombre y el grupo de una categoría en la tabla (pulsa «Guardar presupuestos»), o borrarla con ✕ si no tiene movimientos.</p><div class="btns"><button class="btn sec" data-act="addCat">Añadir categoría</button></div>`);
     return h;
   }
-  async function savePresInm(id) {
-    const ls = window.SEED.listas.map((l) => Object.assign({}, l));
-    document.querySelectorAll("[data-pi]").forEach((el) => { const l = ls[Number(el.dataset.pi)], raw = el.value.trim(); l.presInm = Object.assign({}, l.presInm);
-      if (raw === "") delete l.presInm[id]; else { const n = num(raw); if (n == null) throw new Error("Importe no válido en " + l.cat); l.presInm[id] = n; } });
-    await Store().saveKV("listas", ls); window.SEED.listas = ls; await refreshAll();
-  }
   async function savePres() {
-    const ls = window.SEED.listas.map((l) => Object.assign({}, l));
+    const S0 = window.SEED, ls = S0.listas.map((l) => Object.assign({}, l));
     document.querySelectorAll("[data-li]").forEach((el) => { const l = ls[Number(el.dataset.li)], f = el.dataset.lf;
       if (f === "period") l.period = el.value || null; else if (f === "grupo") l.grupo = el.value; else { const raw = el.value.trim(); if (raw === "") l[f] = null; else { const n = num(raw); if (n == null) throw new Error("Importe no válido en " + l.cat); l[f] = n; } } });
-    await Store().saveKV("listas", ls); window.SEED.listas = ls; await refreshAll();
+    const tocadas = new Set();
+    document.querySelectorAll("[data-pc]").forEach((el) => { const i = Number(el.dataset.pc), l = ls[i], id = el.dataset.pid; if (!tocadas.has(i)) { tocadas.add(i); l.presInm = {}; l.presupuesto = null; }
+      const raw = el.value.trim(); if (raw === "") return; const n = num(raw); if (n == null) throw new Error("Importe no válido en " + l.cat); l.presInm[id] = n; });
+    const ren = [];
+    document.querySelectorAll("[data-ln]").forEach((el) => { const i = Number(el.dataset.ln), nu = el.value.trim(), old = S0.listas[i].cat; if (!nu) throw new Error("Hay una categoría sin nombre"); if (nu !== old) { ls[i].cat = nu; ren.push([old, nu]); } });
+    const nombres = ls.map((l) => l.cat.toLowerCase()); if (new Set(nombres).size !== nombres.length) throw new Error("Hay dos categorías con el mismo nombre");
+    for (const [old, nu] of ren) { await Store().renameCat(old, nu); S0.datos.forEach((d) => { if (d.cat === old) d.cat = nu; }); }
+    await Store().saveKV("listas", ls); S0.listas = ls; await refreshAll();
   }
   async function addCat() {
     const nm = val("#nk_nombre").trim(); if (!nm) throw new Error("Escribe el nombre");
     if (window.SEED.listas.some((l) => l.cat.toLowerCase() === nm.toLowerCase())) throw new Error("Ya existe esa categoría");
-    const grupo = val("#nk_grupo"), rol = $("#nk_rol") ? val("#nk_rol") : "";
-    if (rol === "alquiler" && grupo !== "Ingreso") throw new Error("«Alquiler del inmueble» va en el grupo Ingreso");
-    if (rol && rol !== "alquiler" && grupo !== "Casa") throw new Error("Esa función es del grupo Casa");
+    const grupo = val("#nk_grupo"), rol = grupo === "Ingreso" && /alquiler/i.test(nm) && eng.tieneInmuebles() ? "alquiler" : "";
     const ls = window.SEED.listas.concat([Object.assign({ grupo, cat: nm, presupuesto: null, period: "Mensual", extra: null }, rol ? { rol } : {})]);
     await Store().saveKV("listas", ls); window.SEED.listas = ls; await refreshAll();
   }
@@ -453,7 +459,7 @@
       `<div class="tw"><table><thead><tr><th>Inversión</th><th class="r">Aportado</th><th class="r">Valor a fin de mes</th></tr></thead><tbody>` +
       act.map((m, i) => { const a = ap(m.nombre), v = vl(m.nombre); return `<tr><td>${esc(m.nombre)}<small class="sub">${esc(m.plataforma || "")}</small></td><td class="r"><input class="in" type="text" inputmode="decimal" data-iv="${esc(m.nombre)}" data-ivf="ap" value="${a ? String(a).replace(".", ",") : ""}"></td><td class="r"><input class="in" type="text" inputmode="decimal" data-iv="${esc(m.nombre)}" data-ivf="va" value="${v == null ? "" : String(v).replace(".", ",")}"></td></tr>`; }).join("") +
       `</tbody></table></div><div class="btns"><button class="btn" data-act="saveIv">Guardar mes</button></div><p class="muted">Las aportaciones de un mes no aparecen en Inversiones hasta que anotes el valor de ese mes. Deja en blanco lo que no quieras guardar.</p>`);
-    h += card("Estado de cada inversión", `<div class="tw"><table><thead><tr><th>Inversión</th><th>Estado</th><th>Inicio</th><th>Fin</th></tr></thead><tbody>` + metas.map((m, i) => `<tr><td>${esc(m.nombre)}</td><td><select data-mi="${i}" data-mf="estado">${opts(["Activa", "Cerrada"], m.estado)}</select></td><td><input type="date" data-mi="${i}" data-mf="inicio" value="${m.inicio || ""}"></td><td><input type="date" data-mi="${i}" data-mf="fin" value="${m.fin || ""}"></td></tr>`).join("") + `</tbody></table></div><div class="btns"><button class="btn" data-act="saveMeta">Guardar estados</button></div>`);
+    h += card("Estado de cada inversión", `<div class="tw"><table><thead><tr><th>Inversión</th><th>Estado</th><th>Inicio</th><th>Fin</th><th class="r">Recibido al cerrar</th></tr></thead><tbody>` + metas.map((m, i) => { const rec = m.fin ? -window.SEED.invAport.filter((a) => a.inv === m.nombre && a.mes === m.fin.slice(0, 7) && a.importe < 0).reduce((t, a) => t + a.importe, 0) : 0; return `<tr><td>${esc(m.nombre)}</td><td><select data-xi="${i}" data-xf="estado">${opts(["Activa", "Cerrada"], m.estado === "Cerrada" || m.estado === "Vendida" ? "Cerrada" : "Activa")}</select></td><td><input type="date" data-xi="${i}" data-xf="inicio" value="${m.inicio || ""}"></td><td><input type="date" data-xi="${i}" data-xf="fin" value="${m.fin || ""}"></td><td class="r"><input class="in" type="text" inputmode="decimal" data-xi="${i}" data-xf="rec" value="${rec ? String(Math.round(rec * 100) / 100).replace(".", ",") : ""}" placeholder="si cerrada"></td></tr>`; }).join("") + `</tbody></table></div><div class="btns"><button class="btn" data-act="saveMeta">Guardar estados</button></div><p class="muted">Para cerrar una inversión: estado «Cerrada», fecha de fin y el <b>importe que recibiste</b> al cerrarla. A partir de ese mes su valor pasa a 0.</p>`);
     h += card("Nueva inversión", invForm());
     return h;
   }
@@ -467,31 +473,44 @@
     await Store().saveKV("invAport", ap); await Store().saveKV("invValor", vl); S0.invAport = ap; S0.invValor = vl; await refreshAll();
   }
   async function saveMeta() {
-    const ms = window.SEED.invMeta.map((m) => Object.assign({}, m));
-    document.querySelectorAll("[data-mi]").forEach((el) => { const m = ms[Number(el.dataset.mi)]; m[el.dataset.mf] = el.value || null; });
-    await Store().saveKV("invMeta", ms); window.SEED.invMeta = ms; await refreshAll();
+    const S0 = window.SEED, ms = S0.invMeta.map((m) => Object.assign({}, m)), rec = {};
+    document.querySelectorAll("[data-xi]").forEach((el) => { const i = Number(el.dataset.xi), m = ms[i], f = el.dataset.xf;
+      if (f === "rec") { const raw = el.value.trim(); if (raw !== "") { const n = num(raw); if (n == null || n < 0) throw new Error("Importe no válido en " + m.nombre); rec[i] = n; } } else m[f] = el.value || null; });
+    let ap = S0.invAport.map((a) => Object.assign({}, a)), vl = S0.invValor.map((a) => Object.assign({}, a));
+    ms.forEach((m, i) => {
+      if (m.estado === "Cerrada") {
+        if (!m.fin) throw new Error("«" + m.nombre + "»: pon la fecha de fin para cerrarla");
+        const mes = m.fin.slice(0, 7);
+        if (rec[i] != null) { ap = ap.filter((a) => !(a.inv === m.nombre && a.mes === mes && a.importe < 0)); if (rec[i] > 0) ap.push({ inv: m.nombre, mes, importe: -rec[i] }); }
+        if (rec[i] != null || !vl.some((v) => v.inv === m.nombre && v.mes === mes)) { vl = vl.filter((v) => !(v.inv === m.nombre && v.mes === mes)); vl.push({ inv: m.nombre, mes, valor: 0 }); }
+      }
+    });
+    await Store().saveKV("invMeta", ms); await Store().saveKV("invAport", ap); await Store().saveKV("invValor", vl); S0.invMeta = ms; S0.invAport = ap; S0.invValor = vl; await refreshAll();
   }
+  const invRow = () => `<div class="fgrid ni_row"><label>Mes (a cierre de mes)<input type="month" class="ni_m"></label><label>Valor ese día (€)<input type="text" inputmode="decimal" class="ni_v" placeholder="€"></label></div>`;
   function invForm() {
     const cs = window.SEED.cuentas.filter((c) => c.tipo === "Inversión").map((c) => c.cuenta);
     if (!cs.length) return `<p class="muted">Para añadir una inversión necesitas antes una <b>cuenta de inversión</b> (la plataforma donde la tienes). Créala en Cuentas.</p>`;
     return `<div class="fgrid"><label class="wide">Plataforma (cuenta de inversión)<select id="ni_cuenta">${opts(cs, "")}</select></label><label>Nombre<input type="text" id="ni_nombre" placeholder="Ej.: Fondo indexado"></label><label>Tipo<input type="text" id="ni_tipo" placeholder="Fondo, ETF, Cripto…"></label><label class="wide">Fecha de inicio<input type="date" id="ni_ini" value="${today}"></label></div>
-      <p class="wzg">Importes (opcionales)</p><p class="muted" style="margin:0 0 6px">Si ya los sabes, ponlos ahora: lo aportado y el valor <b>al inicio</b> y <b>hoy</b>. Si no, déjalos en blanco: se pueden rellenar luego en <b>Inputs → Inversiones → Cierre de mes</b>.</p>
-      <div class="fgrid"><label>Aportado al inicio (€)<input type="text" inputmode="decimal" id="ni_ap0" placeholder="opcional"></label><label>Valor al inicio (€)<input type="text" inputmode="decimal" id="ni_va0" placeholder="opcional"></label><label>Aportado en total hasta hoy (€)<input type="text" inputmode="decimal" id="ni_ap1" placeholder="opcional"></label><label>Valor hoy (€)<input type="text" inputmode="decimal" id="ni_va1" placeholder="opcional"></label></div>
-      <div class="btns"><button class="btn sec" data-act="addInv">+ Añadir esta inversión</button></div>`;
+      <p class="wzg">Al inicio (opcional)</p><div class="fgrid"><label>Aportado al inicio (€)<input type="text" inputmode="decimal" id="ni_ap0" placeholder="opcional"></label><label>Valor al inicio (€)<input type="text" inputmode="decimal" id="ni_va0" placeholder="opcional"></label></div>
+      <p class="wzg">Valor a una fecha (opcional)</p><p class="muted" style="margin:0 0 6px">Elige un <b>cierre de mes</b> y el valor que tenía. Con <b>+</b> añades más meses (por ejemplo octubre, noviembre y diciembre). Si no sabes alguno, déjalo vacío: se rellena luego en <b>Inputs → Inversiones → Cierre de mes</b>.</p>
+      <div id="ni_rows">${invRow()}</div><div class="btns"><button class="btn sec" data-act="invRow">+ Añadir otro mes</button></div>
+      <div class="btns"><button class="btn" data-act="addInv">Añadir esta inversión</button></div>`;
   }
   async function addInv() {
     const nm = val("#ni_nombre").trim(); if (!nm) throw new Error("Escribe el nombre");
     if (window.SEED.invMeta.some((m) => m.nombre.toLowerCase() === nm.toLowerCase())) throw new Error("Ya existe");
     if (!val("#ni_cuenta")) throw new Error("Crea antes la cuenta de inversión (pestaña Cuentas)");
     const im = (id) => { const v = val(id).trim(); if (v === "") return null; const n = num(v); if (n == null || n < 0) throw new Error("Importe no válido"); return n; };
-    const ap0 = im("#ni_ap0"), va0 = im("#ni_va0"), ap1 = im("#ni_ap1"), va1 = im("#ni_va1"), ini = val("#ni_ini") || today, m0 = ini.slice(0, 7), m1 = today.slice(0, 7), cta = val("#ni_cuenta");
+    const ap0 = im("#ni_ap0"), va0 = im("#ni_va0"), ini = val("#ni_ini") || today, m0 = ini.slice(0, 7), cta = val("#ni_cuenta"), r2 = (x) => Math.round(x * 100) / 100;
+    const filas = [...document.querySelectorAll("#ni_rows .ni_row")].map((r) => [r.querySelector(".ni_m").value, r.querySelector(".ni_v").value.trim()]).filter(([m, v]) => m || v).map(([m, v]) => {
+      if (!m || !v) throw new Error("Completa el mes y el valor de cada fila (o bórralos)"); const n = num(v); if (n == null || n < 0) throw new Error("Valor no válido"); if (m < m0) throw new Error("Hay un mes anterior a la fecha de inicio"); return [m, n]; });
     const ms = window.SEED.invMeta.concat([{ col: window.SEED.invMeta.length, nombre: nm, tipo: val("#ni_tipo"), plataforma: cta, cuenta: cta, estado: "Activa", inicio: ini, fin: null }]);
-    const apN = window.SEED.invAport.map((a) => Object.assign({}, a)), vaN = window.SEED.invValor.map((a) => Object.assign({}, a)), r2 = (x) => Math.round(x * 100) / 100;
-    if (m1 === m0) { const t = ap1 != null ? ap1 : ap0; if (t) apN.push({ inv: nm, mes: m0, importe: t }); } else { if (ap0) apN.push({ inv: nm, mes: m0, importe: ap0 }); if (ap1 != null && Math.abs(ap1 - (ap0 || 0)) > 0.004) apN.push({ inv: nm, mes: m1, importe: r2(ap1 - (ap0 || 0)) }); }
+    const apN = window.SEED.invAport.map((a) => Object.assign({}, a)), vaN = window.SEED.invValor.map((a) => Object.assign({}, a));
+    if (ap0) apN.push({ inv: nm, mes: m0, importe: ap0 });
     if (va0 != null) vaN.push({ inv: nm, mes: m0, valor: va0 });
-    if (va1 != null) { const e = vaN.find((a) => a.inv === nm && a.mes === m1); if (e) e.valor = va1; else vaN.push({ inv: nm, mes: m1, valor: va1 }); }
-    const inc = ap1 != null ? ap1 : (ap0 || 0);
-    if (inc) { const cs = window.SEED.cuentas.map((c) => (c.cuenta === cta ? Object.assign({}, c, { inicial: r2((c.inicial || 0) + inc) }) : c)); await Store().saveKV("cuentas", cs); window.SEED.cuentas = cs; }
+    filas.forEach(([m, n]) => { const e = vaN.find((a) => a.inv === nm && a.mes === m); if (e) e.valor = n; else vaN.push({ inv: nm, mes: m, valor: n }); });
+    if (ap0) { const cs = window.SEED.cuentas.map((c) => (c.cuenta === cta ? Object.assign({}, c, { inicial: r2((c.inicial || 0) + ap0) }) : c)); await Store().saveKV("cuentas", cs); window.SEED.cuentas = cs; }
     await Store().saveKV("invMeta", ms); window.SEED.invMeta = ms; await Store().saveKV("invAport", apN); window.SEED.invAport = apN; await Store().saveKV("invValor", vaN); window.SEED.invValor = vaN; await refreshAll();
   }
 
@@ -761,8 +780,8 @@ create policy "kv solo autenticados" on public.kv for all to authenticated using
   /* ================= ASISTENTE DE PRIMER ARRANQUE (solo versión local) ================= */
   const WZ = { step: Number(lsGet("fin_wiz_step") || 0), sel: {} };
   const WZ_N = 6; // pasos 1..5 + final
-  const WZ_CATS = [["Ingreso", ["Nómina", "Otros ingresos", "Intereses"]], ["Fijo", ["Alquiler", "Luz", "Agua", "Gas", "Internet y móvil", "Seguros", "Suscripciones"]], ["Variable", ["Supermercado", "Restaurantes", "Transporte", "Gasolina", "Ocio", "Ropa", "Salud", "Viajes", "Regalos", "Formación"]]];
-  const WZ_CASA = ["Comunidad", "IBI y basuras", "Seguro del hogar", "Luz de la casa", "Agua de la casa", "Mantenimiento", "Reformas"];
+  const WZ_CATS = [["Ingreso", ["Nómina", "Otros ingresos", "Intereses", "Dividendos"]], ["Fijo", ["Alquiler", "Luz", "Agua", "Gas", "Internet y móvil", "Telefonía", "Seguros", "Seguro de coche", "Seguro de vida", "Seguro médico", "Suscripciones", "Impuesto de circulación", "Colegio", "Préstamo", "Otros gastos fijos"]], ["Variable", ["Supermercado", "Restaurantes", "Transporte", "Gasolina", "Ocio", "Ropa", "Salud", "Viajes", "Regalos", "Formación", "Otros gastos variables"]]];
+  const WZ_CASA = ["Comunidad", "IBI y basuras", "Seguro de la casa", "Alarma", "Luz de la casa", "Agua de la casa", "Mantenimiento", "Reformas", "Otros gastos de casa"];
   const WZ_ROL = { "Alquiler del inmueble": "alquiler" };
   const WZ_GL = { Ingreso: "Ingresos", Fijo: "Gastos fijos (se repiten)", Variable: "Gastos variables", Casa: "Gastos casa (de tus inmuebles)" };
   function wzCats() {
@@ -789,7 +808,7 @@ create policy "kv solo autenticados" on public.kv for all to authenticated using
     let h = n > 0 && n < WZ_N ? `<div class="wzh"><div class="wzbar"><i style="width:${Math.round((n - 1) / 5 * 100)}%"></i></div><small class="muted">Paso ${n} de 5</small></div>` : "";
     if (n === 0) {
       h += card("¡Te damos la bienvenida!", `<p>Vamos a dejar tu app lista en unos <b>5 pasos</b> (unos 5 minutos). Después ya verás todo funcionando.</p><ol class="guia"><li>Tus cuentas y su saldo (también las plataformas donde inviertes)</li><li>Tus inversiones (si tienes)</li><li>Tus inmuebles (si tienes)</li><li>Tus categorías de ingresos y gastos</li><li>La IA gratuita para dictar movimientos (opcional)</li></ol><div class="info">Toda esta configuración es <b>inicial</b>. Podrás cambiar cualquier cosa más adelante, cuando quieras, en la pestaña <b>Inputs</b>: cuentas, categorías, presupuestos, inversiones, inmuebles…</div><p class="muted">Tus datos se guardan solo en este móvil. Nadie más los ve.</p><label class="wide">¿Cómo te llamas? (opcional)<input type="text" id="wz_nombre" value="${esc(nombre)}" placeholder="Tu nombre"></label>`);
-      h += card("¿Ya tienes un histórico? Impórtalo (opcional)", `<p>Si tienes tus movimientos en un CSV, súbelo ahora y las cuentas y categorías aparecerán ya creadas en los siguientes pasos. Si no, sigue con <b>Empezar</b>.</p>` + vImportCsv());
+      h += card("¿Ya tienes un histórico? Impórtalo (opcional)", `<p>Si tienes tus movimientos en un CSV, súbelo ahora y las cuentas y categorías aparecerán ya creadas en los siguientes pasos. Si no, sigue con <b>Empezar</b>.</p>` + vImportCsv() + `<p class="wzg">¿Tienes una copia de seguridad completa (JSON)?</p><p class="muted" style="margin:0 0 6px">Restaura de golpe cuentas, categorías, inversiones, inmuebles y movimientos. Se salta el resto del asistente.</p><div class="btns"><label class="btn sec filebtn">Elegir copia JSON<input type="file" id="imp_file" accept=".json,application/json" hidden></label></div>`);
       h += wzNav(0, { next: "Empezar ›" });
     } else if (n === 1) {
       const cs = S0.cuentas;
@@ -798,7 +817,7 @@ create policy "kv solo autenticados" on public.kv for all to authenticated using
         `<p class="wzg">Nueva cuenta</p><div class="fgrid"><label>Nombre<input type="text" id="nc_nombre" placeholder="Ej.: Cuenta nómina"></label><label>Tipo<select id="nc_tipo">${tipoOpts("Banco").replace(/<option value="Sin cuenta".*?<\/option>/, "")}</select></label><label>Saldo inicial (€)<input type="text" inputmode="text" id="nc_ini" placeholder="0,00"></label></div><div class="btns"><button class="btn sec" data-act="addCuenta">+ Añadir esta cuenta</button></div>`) + wzNav(1);
     } else if (n === 2) {
       const plat = S0.cuentas.filter((c) => c.tipo === "Inversión");
-      h += card("2. Tus inversiones", `<p>Aquí añades <b>cada inversión</b> (un fondo, una acción, un ETF, cripto…) dentro de la plataforma donde la tienes. Solo necesitas su <b>fecha de inicio</b>; las <b>aportaciones</b> y el <b>valor</b> (al inicio y hoy) son <b>opcionales</b>: si no los sabes ahora, los rellenas luego en <b>Inputs → Inversiones</b>. Si no inviertes, pulsa <b>Saltar</b>.</p>` +
+      h += card("2. Tus inversiones", `<p>Aquí añades <b>cada inversión</b> (un fondo, una acción, un ETF, cripto…) dentro de la plataforma donde la tienes. Solo necesitas su <b>fecha de inicio</b>; lo <b>aportado al inicio</b> y el <b>valor</b> a los cierres de mes que quieras (por ejemplo octubre, noviembre…) son <b>opcionales</b>: si no los sabes ahora, los rellenas luego en <b>Inputs → Inversiones</b>. Si no inviertes, pulsa <b>Saltar</b>.</p>` +
         (plat.length ? "" : `<div class="warn">⚠ Todavía no has creado ninguna <b>cuenta de inversión</b> (plataforma). Pulsa <b>‹ Atrás</b>, añádela en el paso 1 como «Cuenta de inversión» y vuelve aquí.</div>`) +
         (S0.invMeta.length ? tbl(["Inversión", "Plataforma"], S0.invMeta.map((m) => tr([esc(m.nombre), esc(m.cuenta)]))) : "") + invForm()) + wzNav(2, { skip: "Saltar: no tengo" });
     } else if (n === 3) {
@@ -963,7 +982,7 @@ create policy "kv solo autenticados" on public.kv for all to authenticated using
     else if (a === "peEdit") { PE.edit = Number(b.dataset.id); render(); window.scrollTo(0, 0); }
     else if (a === "peDone") guard(async () => { const id = Number(b.dataset.id); await setPend(getPend().map((x) => (x.id === id ? Object.assign({}, x, { estado: x.estado === "Pendiente" ? "Hecho" : "Pendiente" }) : x))); render(); });
     else if (a === "peDel") { if (confirm("¿Borrar este pendiente?")) guard(async () => { const id = Number(b.dataset.id); await setPend(getPend().filter((x) => x.id !== id)); render(); }); }
-    else if (a === "savePresInm") guard(() => savePresInm(Number(b.dataset.id)), "Guardado");
+    else if (a === "invRow") { const r = $("#ni_rows"); if (r) r.insertAdjacentHTML("beforeend", invRow()); }
     else if (a === "wzNext") guard(wzNext);
     else if (a === "wzSkip") { wzSet(WZ.step + 1); render(); window.scrollTo(0, 0); }
     else if (a === "wzBack") { wzSet(Math.max(0, WZ.step - 1)); render(); window.scrollTo(0, 0); }

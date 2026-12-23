@@ -38,11 +38,12 @@
   const saveKV = (key, value) => set(key, value === undefined ? null : value);
   async function insertDatos(rows) { const d = (await get("datos")) || []; await set("datos", d.concat(rows)); }
   async function updateDato(x) { const d = (await get("datos")) || [], i = d.findIndex((r) => r.id === x.id); if (i >= 0) d[i] = x; else d.push(x); await set("datos", d); }
+  async function renameCat(a, b) { const d = ((await get("datos")) || []).map((r) => (r.cat === a ? Object.assign({}, r, { cat: b }) : r)); await set("datos", d); }
   async function deleteDatos(ids) { const s = new Set(ids); const d = ((await get("datos")) || []).filter((r) => !s.has(r.id)); await set("datos", d); }
   async function importSeed(seed) { const d = Array.isArray(seed.datos) ? seed.datos : []; await set("datos", d); for (const k of KV) if (seed[k] !== undefined) await set(k, seed[k]); }
   async function wipe() { await ready; if (usaIdb) await idbClear(); else { try { Object.keys(localStorage).filter((k) => k.indexOf("fin_local_") === 0).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* */ } } mem = {}; }
   const persistir = () => { try { return navigator.storage && navigator.storage.persist ? navigator.storage.persist() : Promise.resolve(false); } catch (e) { return Promise.resolve(false); } };
   async function creado() { return get("creado"); }
 
-  root.FinStore = { local: true, hasSession: () => true, signIn: async () => {}, signOut: () => {}, refresh: async () => {}, loadAll, saveKV, insertDatos, updateDato, deleteDatos, importSeed, wipe, persistir, creado, KV, usaIdb: () => usaIdb };
+  root.FinStore = { local: true, hasSession: () => true, signIn: async () => {}, signOut: () => {}, refresh: async () => {}, loadAll, saveKV, insertDatos, updateDato, renameCat, deleteDatos, importSeed, wipe, persistir, creado, KV, usaIdb: () => usaIdb };
 })(window);
