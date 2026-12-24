@@ -30,7 +30,7 @@
   const toApp = (r) => ({ id: Number(r.id), fecha: r.fecha, mesCobee: r.mes_cobee || "", cuenta: r.cuenta, tipo: r.tipo, cat: r.categoria || "", concepto: r.concepto || "", importe: Number(r.importe),
     vinc: r.vinculado == null ? null : Number(r.vinculado), grupo: r.grupo == null ? null : Number(r.grupo), revisar: r.revisar || "", filaOrig: r.fila_original == null ? null : Number(r.fila_original), catAnt: r.cat_anterior || "", inmueble: r.inmueble == null ? null : Number(r.inmueble) });
   const toDb = (d) => Object.assign({ id: d.id, fecha: d.fecha, mes_cobee: d.mesCobee || "", cuenta: d.cuenta, tipo: d.tipo, categoria: d.cat || "", concepto: d.concepto || "", importe: d.importe,
-    vinculado: d.vinc == null ? null : d.vinc, grupo: d.grupo == null ? null : d.grupo, revisar: d.revisar || "", fila_original: d.filaOrig == null ? null : d.filaOrig, cat_anterior: d.catAnt || "" }, d.inmueble ? { inmueble: d.inmueble } : {});
+    vinculado: d.vinc == null ? null : d.vinc, grupo: d.grupo == null ? null : d.grupo, revisar: d.revisar || "", fila_original: d.filaOrig == null ? null : d.filaOrig, cat_anterior: d.catAnt || "", inmueble: d.inmueble || null });
 
   const KV = ["cuentas", "listas", "fianza", "invMeta", "invAport", "invValor", "hipoteca", "pendientes", "inmuebles", "onboarding", "perfil"];
   async function loadAll() {
