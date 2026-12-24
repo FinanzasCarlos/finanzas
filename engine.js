@@ -145,7 +145,16 @@
     }
     return tot;
   };
-  P.valorVivienda = function (hasta, inm) { return this.inmueblesSel(inm).reduce((s, x) => s + (hasta >= x.compra ? x.valorMercado || 0 : 0), 0); };
+  P.valorInm = function (x, hasta) { // valor del inmueble a una fecha: serie mensual si existe; si no, el valor actual
+    if (hasta < x.compra) return 0;
+    const v = x.valores || [];
+    if (!v.length) return x.valorMercado || 0;
+    const ym = hasta.slice(0, 7), hoy = new Date().toISOString().slice(0, 7);
+    const pts = v.map((p) => ({ mes: p.mes, valor: p.valor })).concat(x.valorMercado != null && !v.some((p) => p.mes >= hoy) ? [{ mes: hoy, valor: x.valorMercado }] : []).sort((a, b) => (a.mes < b.mes ? -1 : 1));
+    let r = null; for (const p of pts) if (p.mes <= ym) r = p.valor;
+    return r == null ? x.precio || 0 : r;
+  };
+  P.valorVivienda = function (hasta, inm) { return this.inmueblesSel(inm).reduce((s, x) => s + this.valorInm(x, hasta), 0); };
 
   /* ---------- Saldo y patrimonio ---------- */
   P.saldoPatrimonio = function (hasta, excel) {

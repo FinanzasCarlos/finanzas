@@ -578,6 +578,7 @@
   /* ================= INMUEBLES ================= */
   const INM = { edit: null };
   function inmDatos(id) { return window.SEED.datos.filter((d) => ROLES_INM.includes(eng.ROL[d.cat]) && eng.inmDe(d) === id).length; }
+  const imRow = (m, v) => `<div class="fgrid im_row"><label>Mes (a cierre de mes)<input type="month" class="im_m" value="${m || ""}"></label><label>Valor ese mes (€)<input type="text" inputmode="decimal" class="im_v" value="${v == null || v === "" ? "" : String(v).replace(".", ",")}" placeholder="€"></label></div>`;
   function vInm() {
     const l = eng.inmuebles, ed = INM.edit === null ? null : INM.edit === "new" ? {} : l.find((x) => x.id === INM.edit);
     if (!ed) {
@@ -591,6 +592,7 @@
     return card(nuevo ? "Nuevo inmueble" : "Editar inmueble", `<div class="fgrid"><label class="wide">Nombre o calle<input type="text" id="im_nombre" value="${esc(ed.nombre || "")}" placeholder="Ej.: Calle Mayor 12"></label>
       <label>Fecha de compra<input type="date" id="im_compra" value="${ed.compra || ""}"></label><label>Precio de compra (€)<input type="text" inputmode="decimal" id="im_precio" value="${v(ed.precio)}"></label>
       <label class="wide">Valor de mercado actual (€)<input type="text" inputmode="decimal" id="im_valor" value="${v(ed.valorMercado)}"></label>
+      <div class="wide"><p class="wzg">Valor a una fecha (opcional)</p><p class="muted" style="margin:0 0 6px">Igual que las inversiones: elige un <b>cierre de mes</b> y el valor del inmueble. Con <b>+</b> añades más meses. Si lo dejas vacío, se usa siempre el valor actual.</p><div id="im_rows">${((ed.valores || []).slice().sort((p, q) => (p.mes < q.mes ? -1 : 1)).map((p) => imRow(p.mes, p.valor)).join("")) + imRow("", "")}</div><div class="btns"><button class="btn sec" data-act="imRow">+ Añadir otro mes</button></div></div>
       <label class="chk wide"><input type="checkbox" id="im_hip" ${hp || nuevo ? "checked" : ""}> Tiene hipoteca</label>
       <label>Capital pedido (€)<input type="text" inputmode="decimal" id="im_cap" value="${hp ? v(hp.capital) : ""}"></label><label>Plazo (años)<input type="text" inputmode="decimal" id="im_plazo" value="${hp ? v(hp.plazo) : ""}"></label>
       <label>Interés anual (%)<input type="text" inputmode="decimal" id="im_int" value="" placeholder="${hp ? "solo para recalcular" : "Ej.: 2,5"}"></label><label>Primera cuota<input type="date" id="im_ini" value=""></label>
@@ -601,7 +603,11 @@
   async function inmSave() {
     const nm = val("#im_nombre").trim(); if (!nm) throw new Error("Escribe el nombre o la calle");
     const compra = val("#im_compra"); if (!/^\d{4}-\d{2}-\d{2}$/.test(compra)) throw new Error("Pon la fecha de compra");
-    const precio = num(val("#im_precio")), valor = num(val("#im_valor")); if (precio == null || precio < 0) throw new Error("Precio de compra no válido"); if (valor == null || valor < 0) throw new Error("Valor de mercado no válido");
+    const precio = num(val("#im_precio")); if (precio == null || precio < 0) throw new Error("Precio de compra no válido");
+    const valores = [...document.querySelectorAll("#im_rows .im_row")].map((r) => [r.querySelector(".im_m").value, r.querySelector(".im_v").value.trim()]).filter(([m, v]) => m || v).map(([m, v]) => { if (!m || !v) throw new Error("Completa el mes y el valor de cada fila (o bórralos)"); const n = num(v); if (n == null || n < 0) throw new Error("Valor no válido"); return { mes: m, valor: n }; }).sort((p, q) => (p.mes < q.mes ? -1 : 1));
+    if (new Set(valores.map((p) => p.mes)).size !== valores.length) throw new Error("Hay un mes repetido en los valores");
+    const rawV = val("#im_valor").trim(); let valor = rawV === "" ? null : num(rawV); if (rawV !== "" && (valor == null || valor < 0)) throw new Error("Valor de mercado no válido");
+    if (valor == null) { if (!valores.length) throw new Error("Pon el valor de mercado actual o al menos un valor por mes"); valor = valores[valores.length - 1].valor; }
     const l = window.SEED.inmuebles.map((x) => Object.assign({}, x)), nuevo = INM.edit === "new", cur = nuevo ? null : l.find((x) => x.id === INM.edit);
     if (l.some((x) => x.nombre.toLowerCase() === nm.toLowerCase() && (!cur || x.id !== cur.id))) throw new Error("Ya hay un inmueble con ese nombre");
     let hip = cur ? cur.hipoteca || null : null;
@@ -614,7 +620,7 @@
         hip = { capital: cap, plazo: pl, cuotas: window.FinEngine.calcCuotas(cap, it, pl, ini) };
       }
     }
-    const o = { nombre: nm, compra, precio, valorMercado: valor, hipoteca: hip };
+    const o = { nombre: nm, compra, precio, valorMercado: valor, hipoteca: hip, valores };
     if (cur) Object.assign(cur, o); else l.push(Object.assign({ id: Math.max(0, ...l.map((x) => x.id)) + 1 }, o));
     await Store().saveKV("inmuebles", l); window.SEED.inmuebles = l;
     if (hip && !window.SEED.listas.some((x) => ["intereses", "amort"].includes(window.FinEngine.rolDe(x)))) { // la hipoteca necesita estas dos para seguir intereses y amortización
@@ -993,6 +999,7 @@ create policy "kv solo autenticados" on public.kv for all to authenticated using
     else if (a === "delCat") guard(() => delCat(Number(b.dataset.i)));
     else if (a === "inmEdit") { INM.edit = b.dataset.id === "new" ? "new" : Number(b.dataset.id); render(); window.scrollTo(0, 0); }
     else if (a === "inmCancel") { INM.edit = null; render(); }
+    else if (a === "imRow") { const r = $("#im_rows"); if (r) r.insertAdjacentHTML("beforeend", imRow("", "")); }
     else if (a === "inmSave") guard(inmSave, "Guardado");
     else if (a === "inmDel") guard(() => inmDel(Number(b.dataset.id)));
     else if (a === "iaSave") guard(async () => { const k = val("#ia_key"); if (k) window.FinLLM.setKey(k); window.FinLLM.setModel(val("#ia_model")); window.FinLLM.setIaOn(val("#ia_on") !== "0"); render(); }, "Guardado");
