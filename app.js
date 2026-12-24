@@ -58,6 +58,7 @@
     if (hi) kp.push(kpi("Saldo actualizado", eur0(sp.actualizado), "", "con plusvalías de inversiones"));
     if (hp) { kp.push(kpi("Patrimonio · a coste", eur0(sp.coste), "", "lo que has puesto")); kp.push(kpi("Patrimonio · a mercado", eur0(sp.opcion2), "", hc ? "saldo + valor − hipoteca" : "saldo actualizado")); }
     h += `<div class="kpis">${kp.join("")}</div>`;
+    if (hc) { const nt = eng.inmuebles.map((x) => { const i = eng.valorInmInfo(x, hasta); return i.origen === "serie" && i.mes < hasta.slice(0, 7) ? `«${esc(x.nombre)}»: valor de ${lblYm(i.mes)}` : i.origen === "compra" ? `«${esc(x.nombre)}»: precio de compra` : ""; }).filter(Boolean); if (nt.length) h += `<p class="muted" style="margin:-4px 4px 10px">Sin valor apuntado en este mes, se usa el último: ${nt.join(" · ")}.</p>`; }
     if (hp) {
       const rowsD = [{ etiqueta: "Dinero líquido", valor: Math.max(0, sp.liquido), color: "#2A7F86" }];
       if (hi) rowsD.push({ etiqueta: coste ? "Inversiones (aportado)" : "Inversiones (valor actual)", valor: Math.max(0, coste ? sp.saldoInv : sp.invertido), color: "#D49A00" });
@@ -567,7 +568,7 @@
       g("2. Categorías y presupuestos", `<p>En <b>Inputs → Presupuestos → Añadir categoría</b> crea las categorías que te interesen (Nómina, Alquiler, Supermercado, Ocio…). Elige su grupo: <b>Ingreso</b>, <b>Fijo</b> (gastos que se repiten) o <b>Variable</b>.</p><p>El presupuesto es opcional: pon un importe y si es <b>mensual</b>, <b>anual</b>, <b>solo año completo</b> o <b>puntual</b>. Con él verás en Gastos → Periodo cuánto llevas frente a lo previsto.</p>`) +
       g("3. Añadir movimientos", `<p>En <b>Añadir</b> escribe o dicta (con el micrófono del teclado) siguiendo el orden de la guía: fecha, cuenta, tipo, categoría, concepto, importe. Pulsa <b>Interpretar</b>, revisa las fichas y <b>Guardar</b>.</p><p><b>Tipos</b>: Gasto (sale dinero), Ingreso (entra), Reembolso (te devuelven parte de un gasto), Traspaso (mueves dinero entre tus cuentas: son dos filas, no cuenta como gasto ni ingreso).</p><p>También puedes añadir una fila a mano con <b>+ Fila</b>. Para corregir un movimiento: Inputs → Movimientos → toca el movimiento.</p>`) +
       g("4. Inversiones", `<p>1) Crea una <b>cuenta de inversión</b> (la plataforma) en Inputs → Cuentas. 2) En <b>Inputs → Inversiones → Nueva inversión</b> añade cada una (fondo, acción, cripto…) con su <b>fecha de inicio</b> y asígnala a esa plataforma. Las aportaciones y el valor (al inicio y hoy) son <b>opcionales</b>: puedes rellenarlos luego.</p><p>Cada mes, en <b>Cierre de mes</b>, anota lo aportado y el <b>valor a fin de mes</b>. Un traspaso hacia la cuenta de inversión suma como aportación a la inversión que elijas. La pestaña <b>Inversión</b> aparecerá sola.</p>`) +
-      g("5. Inmuebles e hipoteca", `<p>En <b>Inputs → Inmuebles → Añadir inmueble</b> pon el nombre o calle, fecha y precio de compra, valor de mercado actual y, si la hay, la hipoteca (capital, plazo, interés y fecha de la primera cuota).</p><p>Al añadir el primero aparece el grupo <b>Gastos casa</b> en Presupuestos (Inputs → Presupuestos → Añadir categoría) para que crees tus propias categorías (comunidad, IBI…). Si hay hipoteca se crean solo «Hipoteca - Intereses» y «Hipoteca - Amortización». Con <b>varios inmuebles</b>, cada gasto o ingreso de casa te pide elegir de cuál es, y Casa e Hipoteca tienen un filtro por inmueble.</p><p>Pon el <b>valor de mercado</b> al día cuando quieras ver el patrimonio «a mercado».</p>`) +
+      g("5. Inmuebles e hipoteca", `<p>En <b>Inputs → Inmuebles → Añadir inmueble</b> pon el nombre o calle, fecha y precio de compra, (opcional) su valor a un cierre de mes, que luego puedes ir actualizando en <b>Valor por mes</b>, y, si la hay, la hipoteca (capital, plazo, interés y fecha de la primera cuota).</p><p>Al añadir el primero aparece el grupo <b>Gastos casa</b> en Presupuestos (Inputs → Presupuestos → Añadir categoría) para que crees tus propias categorías (comunidad, IBI…). Si hay hipoteca se crean solo «Hipoteca - Intereses» y «Hipoteca - Amortización». Con <b>varios inmuebles</b>, cada gasto o ingreso de casa te pide elegir de cuál es, y Casa e Hipoteca tienen un filtro por inmueble.</p><p>Pon el <b>valor de mercado</b> al día cuando quieras ver el patrimonio «a mercado».</p>`) +
       g("6. Tarjeta sin saldo", `<p>Para una tarjeta de empresa (comida, transporte…) que se recarga sola: añade una cuenta de tipo <b>Tarjeta sin saldo</b>. Cada gasto con ella cuenta como gasto y, a la vez, como ingreso automático (para que no altere tu saldo). Al anotar gastos con ella se pide el <b>mes de cierre</b>, y en Gastos aparece una pestaña con lo gastado cada mes para cuadrarlo con el extracto.</p>`) +
       g("7. Pendientes", `<p>En <b>Inputs → Pendientes</b> apunta el dinero que te deben o que debes: importe, quién y concepto. Márcalo como cobrado o pagado cuando se resuelva. No afecta a tu saldo; es solo un recordatorio.</p>`) +
       g("8. IA gratuita (opcional)", `<p>Con una IA gratuita (Groq) puedes dictar o escribir un movimiento y la app lo clasifica sola. Sin ella funciona un intérprete básico. Pasos:</p><ol class="guia"><li>Abre <b>console.groq.com</b> (botón de abajo) y pulsa <b>Sign up</b> o <b>Log in</b>. Puedes entrar con Google, GitHub o con tu correo.</li><li>Si usas el correo, confírmalo con el enlace que te llega y vuelve a la página.</li><li>Ya dentro, en el menú de la izquierda pulsa <b>API Keys</b>.</li><li>Pulsa <b>Create API Key</b>, ponle un nombre (por ejemplo «Finanzas») y pulsa <b>Submit</b>.</li><li>Aparece una clave que empieza por <b>gsk_</b>. <b>Cópiala ahora</b>: solo se muestra una vez (mantén el dedo sobre ella → Copiar).</li><li>Vuelve a esta app, pégala en el cuadro de abajo y pulsa <b>Guardar y probar</b>. Debe salir «Groq responde ✓».</li></ol><p class="muted">El plan gratuito no debería pedirte tarjeta. Si te la pide, salta este paso: la app funciona igual con el intérprete básico.</p><p>La clave se guarda solo en este dispositivo. En Inputs → Otros → IA gratuita puedes cambiarla, probarla o desactivarla.</p>`) +
@@ -578,12 +579,20 @@
   /* ================= INMUEBLES ================= */
   const INM = { edit: null };
   function inmDatos(id) { return window.SEED.datos.filter((d) => ROLES_INM.includes(eng.ROL[d.cat]) && eng.inmDe(d) === id).length; }
-  const imRow = (m, v) => `<div class="fgrid im_row"><label>Mes (a cierre de mes)<input type="month" class="im_m" value="${m || ""}"></label><label>Valor ese mes (€)<input type="text" inputmode="decimal" class="im_v" value="${v == null || v === "" ? "" : String(v).replace(".", ",")}" placeholder="€"></label></div>`;
+  const imRowOld = (m, v) => `<div class="fgrid im_row"><label>Mes (a cierre de mes)<input type="month" class="im_m" value="${m || ""}"></label><label>Valor ese mes (€)<input type="text" inputmode="decimal" class="im_v" value="${v == null || v === "" ? "" : String(v).replace(".", ",")}" placeholder="€"></label></div>`;
   function vInm() {
     const l = eng.inmuebles, ed = INM.edit === null ? null : INM.edit === "new" ? {} : l.find((x) => x.id === INM.edit);
     if (!ed) {
-      let h = card("Mis inmuebles", l.length ? l.map((x) => `<div class="pitem"><div class="pt"><div><b>${esc(x.nombre)}</b><small class="sub">Compra ${fechaEs(x.compra)} · precio ${eur0(x.precio)} · valor actual ${eur0(x.valorMercado)} · ${x.hipoteca ? "hipoteca " + eur0(x.hipoteca.capital) : "sin hipoteca"}</small></div></div><div class="btns"><button class="btn sm sec" data-act="inmEdit" data-id="${x.id}">Editar</button><button class="btn sm danger" data-act="inmDel" data-id="${x.id}">Borrar</button></div></div>`).join("") : '<p class="muted">Todavía no tienes ningún inmueble. Al añadir el primero aparecerán las pestañas Casa (y Hipoteca, si la tiene) en Inversión y el grupo «Gastos casa» en Presupuestos, donde creas tus propias categorías.</p>');
+      let h = card("Mis inmuebles", l.length ? l.map((x) => `<div class="pitem"><div class="pt"><div><b>${esc(x.nombre)}</b><small class="sub">Compra ${fechaEs(x.compra)} · precio ${eur0(x.precio)} · valor ${eur0(eng.valorInm(x, today))} · ${x.hipoteca ? "hipoteca " + eur0(x.hipoteca.capital) : "sin hipoteca"}</small></div></div><div class="btns"><button class="btn sm sec" data-act="inmEdit" data-id="${x.id}">Editar</button><button class="btn sm danger" data-act="inmDel" data-id="${x.id}">Borrar</button></div></div>`).join("") : '<p class="muted">Todavía no tienes ningún inmueble. Al añadir el primero aparecerán las pestañas Casa (y Hipoteca, si la tiene) en Inversión y el grupo «Gastos casa» en Presupuestos, donde creas tus propias categorías.</p>');
       h += `<div class="btns" style="margin-bottom:12px"><button class="btn" data-act="inmEdit" data-id="new">+ Añadir inmueble</button></div>`;
+      if (l.length) {
+        const ym = S.imMes || today.slice(0, 7), fin = eomYm(ym);
+        h += card("Valor por mes", `<div class="filters"><label>Mes <input type="month" data-k="imMes" value="${ym}"></label></div><p class="muted" style="margin:0 0 8px">Valor de cada inmueble a final de ese mes. Si un mes no tiene valor apuntado, se usa el del mes anterior.</p><div class="tw"><table><thead><tr><th>Inmueble</th><th class="r">Valor a fin de mes</th></tr></thead><tbody>` + l.map((x) => {
+          if (fin < x.compra) return `<tr><td>${esc(x.nombre)}</td><td class="r muted">aún no comprado</td></tr>`;
+          const inf = eng.valorInmInfo(x, fin), exacto = inf.origen === "serie" && inf.mes === ym, nota = exacto ? "" : inf.origen === "serie" ? `usa el de ${lblYm(inf.mes)}` : inf.origen === "compra" ? "usa el precio de compra" : "valor sin fecha";
+          return `<tr><td>${esc(x.nombre)}${nota ? `<small class="sub">${nota}</small>` : ""}</td><td class="r"><input class="in" type="text" inputmode="decimal" data-ivm="${x.id}" data-orig="${inf.valor}" value="${String(inf.valor).replace(".", ",")}"></td></tr>`;
+        }).join("") + `</tbody></table></div><div class="btns"><button class="btn" data-act="inmValSave">Guardar valores de ${lblYm(ym)}</button></div>`);
+      }
       if (l.length > 1) h += `<p class="muted">Con varios inmuebles, cada gasto o ingreso de casa pide elegir de cuál es. En Casa e Hipoteca puedes filtrar por inmueble.</p>`;
       return h;
     }
@@ -591,8 +600,7 @@
     const v = (x) => (x == null ? "" : String(x).replace(".", ","));
     return card(nuevo ? "Nuevo inmueble" : "Editar inmueble", `<div class="fgrid"><label class="wide">Nombre o calle<input type="text" id="im_nombre" value="${esc(ed.nombre || "")}" placeholder="Ej.: Calle Mayor 12"></label>
       <label>Fecha de compra<input type="date" id="im_compra" value="${ed.compra || ""}"></label><label>Precio de compra (€)<input type="text" inputmode="decimal" id="im_precio" value="${v(ed.precio)}"></label>
-      <label class="wide">Valor de mercado actual (€)<input type="text" inputmode="decimal" id="im_valor" value="${v(ed.valorMercado)}"></label>
-      <div class="wide"><p class="wzg">Valor a una fecha (opcional)</p><p class="muted" style="margin:0 0 6px">Igual que las inversiones: elige un <b>cierre de mes</b> y el valor del inmueble. Con <b>+</b> añades más meses. Si lo dejas vacío, se usa siempre el valor actual.</p><div id="im_rows">${((ed.valores || []).slice().sort((p, q) => (p.mes < q.mes ? -1 : 1)).map((p) => imRow(p.mes, p.valor)).join("")) + imRow("", "")}</div><div class="btns"><button class="btn sec" data-act="imRow">+ Añadir otro mes</button></div></div>
+      <div class="wide"><p class="wzg">Valor de la vivienda (opcional)</p><div class="fgrid"><label>Mes (a cierre de mes)<input type="month" id="im_vm" value="${(ed.valores && ed.valores.length ? ed.valores[ed.valores.length - 1].mes : "")}"></label><label>Valor ese mes (€)<input type="text" inputmode="decimal" id="im_vv" value="${ed.valores && ed.valores.length ? v(ed.valores[ed.valores.length - 1].valor) : ""}" placeholder="€"></label></div><p class="muted" style="margin:0">Los demás meses los apuntas luego en <b>Inputs → Inmuebles → Valor por mes</b>.</p></div>
       <label class="chk wide"><input type="checkbox" id="im_hip" ${hp || nuevo ? "checked" : ""}> Tiene hipoteca</label>
       <label>Capital pedido (€)<input type="text" inputmode="decimal" id="im_cap" value="${hp ? v(hp.capital) : ""}"></label><label>Plazo (años)<input type="text" inputmode="decimal" id="im_plazo" value="${hp ? v(hp.plazo) : ""}"></label>
       <label>Interés anual (%)<input type="text" inputmode="decimal" id="im_int" value="" placeholder="${hp ? "solo para recalcular" : "Ej.: 2,5"}"></label><label>Primera cuota<input type="date" id="im_ini" value=""></label>
@@ -600,14 +608,24 @@
       <p class="muted">El cuadro de cuotas se calcula con cuota constante (sistema francés) y tipo fijo. Si tu hipoteca es variable, el cuadro será una aproximación.</p>
       <div class="btns"><button class="btn" data-act="inmSave">Guardar</button><button class="btn sec" data-act="inmCancel">Cancelar</button></div>`);
   }
+  async function inmValSave() {
+    const ym = S.imMes || today.slice(0, 7), hoy = today.slice(0, 7), l = window.SEED.inmuebles.map((x) => Object.assign({}, x, { valores: (x.valores || []).map((p) => Object.assign({}, p)) }));
+    document.querySelectorAll("[data-ivm]").forEach((el) => {
+      const x = l.find((q) => q.id === Number(el.dataset.ivm)), raw = el.value.trim(), orig = el.dataset.orig;
+      if (!x || raw === "" || String(num(raw)) === String(orig)) return;
+      const n = num(raw); if (n == null || n < 0) throw new Error("Valor no válido en " + x.nombre);
+      if (!x.valores.length && x.valorMercado && ym < hoy) x.valores.push({ mes: hoy, valor: x.valorMercado }); // conserva el valor actual que ya tenía
+      const e = x.valores.find((p) => p.mes === ym); if (e) e.valor = n; else x.valores.push({ mes: ym, valor: n });
+      x.valores.sort((p, q) => (p.mes < q.mes ? -1 : 1)); x.valorMercado = x.valores[x.valores.length - 1].valor;
+    });
+    await Store().saveKV("inmuebles", l); window.SEED.inmuebles = l; await refreshAll();
+  }
   async function inmSave() {
     const nm = val("#im_nombre").trim(); if (!nm) throw new Error("Escribe el nombre o la calle");
     const compra = val("#im_compra"); if (!/^\d{4}-\d{2}-\d{2}$/.test(compra)) throw new Error("Pon la fecha de compra");
     const precio = num(val("#im_precio")); if (precio == null || precio < 0) throw new Error("Precio de compra no válido");
-    const valores = [...document.querySelectorAll("#im_rows .im_row")].map((r) => [r.querySelector(".im_m").value, r.querySelector(".im_v").value.trim()]).filter(([m, v]) => m || v).map(([m, v]) => { if (!m || !v) throw new Error("Completa el mes y el valor de cada fila (o bórralos)"); const n = num(v); if (n == null || n < 0) throw new Error("Valor no válido"); return { mes: m, valor: n }; }).sort((p, q) => (p.mes < q.mes ? -1 : 1));
-    if (new Set(valores.map((p) => p.mes)).size !== valores.length) throw new Error("Hay un mes repetido en los valores");
-    const rawV = val("#im_valor").trim(); let valor = rawV === "" ? null : num(rawV); if (rawV !== "" && (valor == null || valor < 0)) throw new Error("Valor de mercado no válido");
-    if (valor == null) { if (!valores.length) throw new Error("Pon el valor de mercado actual o al menos un valor por mes"); valor = valores[valores.length - 1].valor; }
+    const vm = val("#im_vm"), vvRaw = val("#im_vv").trim(); let vv = null;
+    if (vm || vvRaw) { if (!vm || !vvRaw) throw new Error("Completa el mes y el valor (o deja los dos vacíos)"); vv = num(vvRaw); if (vv == null || vv < 0) throw new Error("Valor no válido"); }
     const l = window.SEED.inmuebles.map((x) => Object.assign({}, x)), nuevo = INM.edit === "new", cur = nuevo ? null : l.find((x) => x.id === INM.edit);
     if (l.some((x) => x.nombre.toLowerCase() === nm.toLowerCase() && (!cur || x.id !== cur.id))) throw new Error("Ya hay un inmueble con ese nombre");
     let hip = cur ? cur.hipoteca || null : null;
@@ -620,7 +638,10 @@
         hip = { capital: cap, plazo: pl, cuotas: window.FinEngine.calcCuotas(cap, it, pl, ini) };
       }
     }
-    const o = { nombre: nm, compra, precio, valorMercado: valor, hipoteca: hip, valores };
+    const valores = (cur && cur.valores ? cur.valores.map((p) => Object.assign({}, p)) : []);
+    if (vv != null) { const e = valores.find((p) => p.mes === vm); if (e) e.valor = vv; else valores.push({ mes: vm, valor: vv }); }
+    valores.sort((p, q) => (p.mes < q.mes ? -1 : 1));
+    const o = { nombre: nm, compra, precio, valorMercado: valores.length ? valores[valores.length - 1].valor : (cur && cur.valorMercado) || precio, hipoteca: hip, valores };
     if (cur) Object.assign(cur, o); else l.push(Object.assign({ id: Math.max(0, ...l.map((x) => x.id)) + 1 }, o));
     await Store().saveKV("inmuebles", l); window.SEED.inmuebles = l;
     if (hip && !window.SEED.listas.some((x) => ["intereses", "amort"].includes(window.FinEngine.rolDe(x)))) { // la hipoteca necesita estas dos para seguir intereses y amortización
@@ -748,8 +769,12 @@ create table if not exists public.kv (
 );
 alter table public.datos enable row level security;
 alter table public.kv enable row level security;
+drop policy if exists "datos solo autenticados" on public.datos;
+drop policy if exists "kv solo autenticados" on public.kv;
 create policy "datos solo autenticados" on public.datos for all to authenticated using (true) with check (true);
-create policy "kv solo autenticados" on public.kv for all to authenticated using (true) with check (true);`;
+create policy "kv solo autenticados" on public.kv for all to authenticated using (true) with check (true);
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.datos, public.kv to authenticated;`;
   const PAUSA = `<details class="pausa"><summary class="btn sec">Se me ha pausado la base de datos: ¿cómo la restauro?</summary><p>En el plan gratuito, Supabase pausa el proyecto si pasa una semana sin usarlo. <b>No se pierden los datos</b>: la app solo dará error de conexión hasta que lo reactives.</p><ol class="guia"><li>Entra en <b>supabase.com</b> → <b>Sign in</b> con la misma cuenta con la que lo creaste.</li><li>En el panel (<b>Dashboard</b>) abre tu proyecto (por ejemplo «Finanzas»). Pondrá <b>Paused</b>.</li><li>Pulsa <b>Restore project</b> (o <i>Resume</i>) y espera un par de minutos.</li><li>Vuelve a la app y recárgala. Si te pide entrar, usa tu correo y contraseña de siempre.</li></ol><p class="muted">Si pasa mucho tiempo pausado (por lo que sé, unos 90 días), Supabase deja de poder restaurarlo desde el botón; en ese caso te deja descargar los datos. Por eso conviene hacer la copia JSON mensual en Inputs → Otros: con ella puedes crear un proyecto nuevo, repetir los pasos de arriba y subir tus datos. Para que no se pause, basta con abrir la app al menos una vez por semana.</p></details>`;
   function vNube() {
     const prop = !!lsGet("fin_cloud");
@@ -776,7 +801,7 @@ create policy "kv solo autenticados" on public.kv for all to authenticated using
     if (!/^sb_publishable_/.test(key) && jwtRole(key) !== "anon") throw new Error("La clave debe ser la «Publishable key» (sb_publishable_…)");
     if (!mail || !pass) throw new Error("Escribe el correo y la contraseña del usuario que creaste en Supabase");
     toast("Conectando…"); const c = window.FinCloud({ url, key }); await c.signIn(mail, pass);
-    let ya; try { ya = await c.loadAll(); } catch (e) { throw new Error("No se pudo leer la base. ¿Ejecutaste el SQL del paso 3? (" + String(e.message).slice(0, 120) + ")"); }
+    let ya; try { ya = await c.loadAll(); } catch (e) { throw new Error(/42501|403|permission denied/i.test(String(e.message)) ? "Faltan permisos en las tablas. Vuelve a ejecutar el SQL del paso 3 (ya incluye los permisos), con Run, y reintenta." : "No se pudo leer la base. ¿Ejecutaste el SQL del paso 3? (" + String(e.message).slice(0, 120) + ")"); }
     if (ya) throw new Error("Esa base de datos ya tiene datos. Usa un proyecto nuevo y vacío.");
     toast("Subiendo tus datos…"); await c.importSeed(window.SEED);
     try { localStorage.setItem("fin_cloud", JSON.stringify({ url, key })); } catch (e) { throw new Error("Este navegador no permite guardar la conexión"); }
@@ -827,7 +852,7 @@ create policy "kv solo autenticados" on public.kv for all to authenticated using
         (plat.length ? "" : `<div class="warn">⚠ Todavía no has creado ninguna <b>cuenta de inversión</b> (plataforma). Pulsa <b>‹ Atrás</b>, añádela en el paso 1 como «Cuenta de inversión» y vuelve aquí.</div>`) +
         (S0.invMeta.length ? tbl(["Inversión", "Plataforma"], S0.invMeta.map((m) => tr([esc(m.nombre), esc(m.cuenta)]))) : "") + invForm()) + wzNav(2, { skip: "Saltar: no tengo" });
     } else if (n === 3) {
-      h += card("3. Tus inmuebles", `<p>¿Tienes viviendas o locales? Si <b>no</b>, pulsa <b>Saltar</b>. Si sí, añade cada uno con su <b>precio de compra</b> y su <b>valor de mercado actual</b>. Si tiene <b>hipoteca</b>, marca la casilla y rellena capital, plazo, interés y primera cuota. En el paso siguiente podrás crear sus categorías de «Gastos casa».</p>`) + vInm() + wzNav(3, { skip: "Saltar: no tengo" });
+      h += card("3. Tus inmuebles", `<p>¿Tienes viviendas o locales? Si <b>no</b>, pulsa <b>Saltar</b>. Si sí, añade cada uno con su <b>precio de compra</b> y su <b>valor a un cierre de mes</b> (opcional; luego lo vas actualizando en Inputs → Inmuebles → Valor por mes). Si tiene <b>hipoteca</b>, marca la casilla y rellena capital, plazo, interés y primera cuota. En el paso siguiente podrás crear sus categorías de «Gastos casa».</p>`) + vInm() + wzNav(3, { skip: "Saltar: no tengo" });
     } else if (n === 4) {
       const ex = new Set(S0.listas.map((l) => l.cat.toLowerCase())), tiene = eng.tieneInmuebles();
       const ya = ["Ingreso", "Fijo", "Variable", "Casa"].map((g) => [g, S0.listas.filter((l) => l.grupo === g).map((l) => l.cat)]).filter((x) => x[1].length);
@@ -999,7 +1024,7 @@ create policy "kv solo autenticados" on public.kv for all to authenticated using
     else if (a === "delCat") guard(() => delCat(Number(b.dataset.i)));
     else if (a === "inmEdit") { INM.edit = b.dataset.id === "new" ? "new" : Number(b.dataset.id); render(); window.scrollTo(0, 0); }
     else if (a === "inmCancel") { INM.edit = null; render(); }
-    else if (a === "imRow") { const r = $("#im_rows"); if (r) r.insertAdjacentHTML("beforeend", imRow("", "")); }
+    else if (a === "inmValSave") guard(inmValSave, "Guardado");
     else if (a === "inmSave") guard(inmSave, "Guardado");
     else if (a === "inmDel") guard(() => inmDel(Number(b.dataset.id)));
     else if (a === "iaSave") guard(async () => { const k = val("#ia_key"); if (k) window.FinLLM.setKey(k); window.FinLLM.setModel(val("#ia_model")); window.FinLLM.setIaOn(val("#ia_on") !== "0"); render(); }, "Guardado");
